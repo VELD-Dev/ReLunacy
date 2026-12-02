@@ -223,7 +223,7 @@ jobs:
           --arg release "${{ github.server_url }}/${{ github.repository }}/releases/tag/nightly" \
           '
           def url(rid): ($assets | map(select(.name | contains("." + rid + "."))) | first | .browser_download_url) // null;
-          def button(label; rid): if url(rid) then {type: 2, style: 5, label: label, url: url(rid)} else empty end;
+          def button(text; rid): if url(rid) then {type: 2, style: 5, label: text, url: url(rid)} else empty end;
           [button("Windows"; "win-x64"), button("Windows (ARM)"; "win-arm64"),
            button("Linux"; "linux-x64"), button("Linux (ARM)"; "linux-arm64")] as $buttons
           | {
