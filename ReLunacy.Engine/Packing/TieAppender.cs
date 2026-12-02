@@ -663,6 +663,7 @@ public static partial class TieAppender
     /// matches it. The extra object's index (the total) moves up by one. In the 0x8300 grid the sets get one more bit, the
     /// new placement's, clear in every set (never hidden: what hides it is baked on request, <see cref="OcclusionBake"/>,
     /// and applied by <see cref="ApplyOcclusion"/> later in the save), and every cell's far distances grow to reach its sphere.
+    /// Resistance 2 (shared bits): no record (never hidden until baked); only the far distances grow.
     /// </summary>
     private static void AppendPlanetEntry(Level level, TieAppendRequest request, ulong tuid, byte[] sphere, List<Source> sources, Source src,
         List<string> problems)
@@ -670,11 +671,6 @@ public static partial class TieAppender
         string fileName = $"{request.Region}/collision.dat";
         byte[]? file = level.Get(fileName);
         if (file == null) return;
-        if (PlanetOcclusion.IsResistance2(file))
-        {
-            problems.Add($"Tie {request.Name}: no occlusion record (Resistance 2's grid is not decoded), so it is never hidden; untested in game");
-            return;
-        }
         var occlusion = PlanetOcclusion.Read(file, out string? why);
         if (occlusion == null)
         {
@@ -682,6 +678,15 @@ public static partial class TieAppender
             return;
         }
         var (objects, grid) = occlusion.Value;
+        var reach = new Vector4(F(sphere, 0), F(sphere, 4), F(sphere, 8), F(sphere, 12));
+        if (grid.Shared)
+        {
+            byte[] grown = PlanetOcclusion.Write(file, objects, PlanetOcclusion.GrowFar(grid, [new PlanetOcclusion.Placed(0, reach)]));
+            level.Set(fileName, grown);
+            UpdateCollisionSize(level, file.Length, grown.Length, fileName);
+            problems.Add($"Tie {request.Name}: never hidden unless baked (planet occlusion), untested in game");
+            return;
+        }
         int total = objects.Total;
         if (objects.Bits + 1 > PlanetOcclusion.NoIndex) throw new Refusal($"{fileName}: the occlusion table is full");
 
@@ -708,7 +713,6 @@ public static partial class TieAppender
         table.Insert(at, record);
         objects.Total = total + 1;
 
-        var reach = new Vector4(F(sphere, 0), F(sphere, 4), F(sphere, 8), F(sphere, 12));
         byte[] newGrid = PlanetOcclusion.Rewrite(grid, objects.Bits, k => k < total ? k : k + 1, [new PlanetOcclusion.Placed(total, reach)]);
         byte[] newFile = PlanetOcclusion.Write(file, objects, newGrid);
         level.Set(fileName, newFile);

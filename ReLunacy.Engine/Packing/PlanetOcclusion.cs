@@ -42,6 +42,15 @@ namespace ReLunacy.Engine.Packing;
 ///   differ from its parent's set, read from u32 words (big-endian) low bit first: a byte {count - 1 &lt;&lt; 4 | width}
 ///   then count gaps of width bits, each bit flipped is at the previous one + 1 + gap. Records start on 4 bytes; equal
 ///   records may share data.
+///
+/// Resistance 2 (grid version 6; loader 0x658C84, lookup 0x658774, query 0x65980C, matcher 0x6588F0; 8 levels, every region):
+///   0x8300 header +0x04 tree (0x80), +0x08 sets, +0x0C far distances; +0x10 to +0x20 as version 7, zeros to 0x80. The same
+///   tree; cell record i is a whole 256-byte set at +0x08 + 256 i (2048 bits, bit i in byte i / 8 at 1 &lt;&lt; i % 8) and its far
+///   distances at +0x0C + 8 i (version 7's u64; a camera in no cell ANDs its six neighbours' sets and takes the largest
+///   distances). Objects share bits: every region uses all 2048, each by several objects (bryce_canyon_multiplayer: 4168
+///   records), so <see cref="Objects.Total"/> is not a count: with +0x28 set it is the bit of the one extra object. An
+///   object no record matches gets mask 0, never hidden. Every bit in use, a baked object gets one freed by merging the two
+///   retail groups that hide from the most alike cells (<see cref="CheapestMerges"/>).
 /// </summary>
 public static partial class PlanetOcclusion
 {
@@ -49,6 +58,8 @@ public static partial class PlanetOcclusion
     /// <summary>The index the game gives an object no record matches; object indices must stay below it.</summary>
     public const int NoIndex = 0x7FFF;
     public const int TableA = 0, TableB = 1, TableC = 2, TableD = 3, TableE = 4;
+    /// <summary>The bits of a Resistance 2 set (grid version 6).</summary>
+    public const int SharedBits = 2048;
 
     private static readonly uint[] CrcTable = BuildCrcTable();
 
@@ -83,7 +94,10 @@ public static partial class PlanetOcclusion
         public ushort Extra;
         public ushort Kept;
 
-        public int Bits => Total + Extra;
+        /// <summary>Resistance 2: objects share the grid's 2048 bits (<see cref="SharedBits"/>).</summary>
+        public bool Shared;
+
+        public int Bits => Shared ? SharedBits : Total + Extra;
 
         public static int Index(byte[] record) => BinaryPrimitives.ReadUInt16LittleEndian(record);
         public static void SetIndex(byte[] record, int index) => BinaryPrimitives.WriteUInt16LittleEndian(record, (ushort)index);
@@ -92,7 +106,7 @@ public static partial class PlanetOcclusion
         public static ulong Tuid(byte[] record) => BinaryPrimitives.ReadUInt64BigEndian(record.AsSpan(8));
 
         /// <summary>The tables, or null when the payload is not laid out as known.</summary>
-        public static Objects? Parse(ReadOnlySpan<byte> p)
+        public static Objects? Parse(ReadOnlySpan<byte> p, bool shared = false)
         {
             if (p.Length < 0x30) return null;
             var header = p[..0x30].ToArray();
@@ -110,13 +124,14 @@ public static partial class PlanetOcclusion
                 Extra = BinaryPrimitives.ReadUInt16LittleEndian(p[0x28..]),
                 Total = BinaryPrimitives.ReadUInt16LittleEndian(p[0x2A..]),
                 Kept = BinaryPrimitives.ReadUInt16LittleEndian(p[0x2E..]),
+                Shared = shared,
             };
             for (int t = 0; t < 5; t++)
             {
                 int off = t < 4 ? W(0x08 + 8 * t) : W(0x04), count = t < 4 ? W(0x0C + 8 * t) : eCount;
                 for (int k = 0; k < count; k++) o.Tables[t].Add(p.Slice(off + 16 * k, 16).ToArray());
             }
-            if (o.Total != o.Tables.Sum(t => t.Count) || o.Extra > 1) return null;
+            if (o.Extra > 1 || (shared ? o.Tables.Any(t => t.Any(r => Index(r) >= SharedBits)) : o.Total != o.Tables.Sum(t => t.Count))) return null;
             return o;
         }
 
@@ -148,32 +163,51 @@ public static partial class PlanetOcclusion
     public sealed class Grid
     {
         public required byte[] Payload;
+        /// <summary>7, or 6 (Resistance 2: whole sets, no records, <see cref="Shared"/>).</summary>
+        public int Version = 7;
         public int TreeOffset, RecordOffset, StreamOffset, Bits, Records;
+        /// <summary>Version 6: where the far distances start.</summary>
+        public int FarOffset;
+        public bool Shared => Version == 6;
         public float CellSize;
         public int[] Origin = new int[3], Size = new int[3];
 
         public int SetBytes => (Bits + 7) >> 3;
         public int RecordAt(int i) => RecordOffset + 16 * i;
-        public int DataOffset(int i) => BinaryPrimitives.ReadInt32BigEndian(Payload.AsSpan(RecordAt(i)));
-        public int DataBits(int i) => BinaryPrimitives.ReadUInt16BigEndian(Payload.AsSpan(RecordAt(i) + 4));
-        public int Parent(int i) => BinaryPrimitives.ReadUInt16BigEndian(Payload.AsSpan(RecordAt(i) + 6));
-        public ulong Far(int i) => BinaryPrimitives.ReadUInt64BigEndian(Payload.AsSpan(RecordAt(i) + 8));
+        public int DataOffset(int i) => Shared ? SetBytes * i : BinaryPrimitives.ReadInt32BigEndian(Payload.AsSpan(RecordAt(i)));
+        public int DataBits(int i) => Shared ? Bits : BinaryPrimitives.ReadUInt16BigEndian(Payload.AsSpan(RecordAt(i) + 4));
+        public int Parent(int i) => Shared ? 0xFFFF : BinaryPrimitives.ReadUInt16BigEndian(Payload.AsSpan(RecordAt(i) + 6));
+        public int FarAt(int i) => Shared ? FarOffset + 8 * i : RecordAt(i) + 8;
+        public ulong Far(int i) => BinaryPrimitives.ReadUInt64BigEndian(Payload.AsSpan(FarAt(i)));
         public bool IsWhole(int i) => Parent(i) >= Records;
 
         /// <summary>The grid, or null when the payload is not laid out as known.</summary>
         public static Grid? Parse(byte[] g)
         {
-            if (g.Length < 0x80 || BinaryPrimitives.ReadInt32BigEndian(g) != 7) return null;
+            if (g.Length < 0x80 || BinaryPrimitives.ReadInt32BigEndian(g) is not (6 or 7) and var version) return null;
             int I(int at) => BinaryPrimitives.ReadInt32BigEndian(g.AsSpan(at));
             var grid = new Grid
             {
-                Payload = g, TreeOffset = I(4), RecordOffset = I(8), StreamOffset = I(12), Bits = I(0x20), Records = I(0x24),
+                Payload = g, Version = I(0), TreeOffset = I(4), RecordOffset = I(8), StreamOffset = I(12), Bits = I(0x20), Records = I(0x24),
                 CellSize = BinaryPrimitives.ReadSingleBigEndian(g.AsSpan(0x10)),
             };
             for (int a = 0; a < 3; a++)
             {
                 grid.Origin[a] = BinaryPrimitives.ReadInt16BigEndian(g.AsSpan(0x14 + 2 * a));
                 grid.Size[a] = BinaryPrimitives.ReadUInt16BigEndian(g.AsSpan(0x1A + 2 * a));
+            }
+            if (grid.Shared)
+            {
+                // Sets from +0x08, far distances from +0x0C: the sets stand where version 7 has its stream.
+                int sets = I(8), far = I(12);
+                grid.Bits = SharedBits;
+                grid.FarOffset = far;
+                grid.RecordOffset = grid.StreamOffset = sets;
+                grid.Records = (far - sets) / grid.SetBytes;
+                if (grid.TreeOffset != 0x80 || sets < 0x80 || (sets - 0x80) % 128 != 0 || far < sets || (far - sets) % grid.SetBytes != 0
+                    || far + 8 * grid.Records != g.Length)
+                    return null;
+                return grid;
             }
             if (grid.TreeOffset != 0x80 || grid.RecordOffset < grid.TreeOffset || (grid.RecordOffset - grid.TreeOffset) % 128 != 0
                 || grid.StreamOffset != grid.RecordOffset + 16 * grid.Records || grid.StreamOffset > g.Length || grid.Bits <= 0)
@@ -286,7 +320,7 @@ public static partial class PlanetOcclusion
             uint c = 0xFFFFFFFF;
             foreach (byte b in header) c = CrcTable[(c ^ b) & 0xFF] ^ (c >> 8);
             foreach (byte b in Payload.AsSpan(TreeOffset, RecordOffset - TreeOffset)) c = CrcTable[(c ^ b) & 0xFF] ^ (c >> 8);
-            for (int i = 0; i < Records; i++)
+            for (int i = 0; i < Records && !Shared; i++)
                 foreach (byte b in Payload.AsSpan(RecordAt(i) + 6, 2)) c = CrcTable[(c ^ b) & 0xFF] ^ (c >> 8);
             return $"{c:X8}";
         }
@@ -350,6 +384,7 @@ public static partial class PlanetOcclusion
     /// </summary>
     public static byte[] Rewrite(Grid grid, int bits, Func<int, int> map, IReadOnlyList<Placed> placed)
     {
+        if (grid.Shared) throw new InvalidOperationException("a version 6 grid keeps its bits: see GrowFar");
         if (bits <= 0 || bits > NoIndex) throw new InvalidDataException("the occlusion grid would hold too many objects");
         int setBytes = (bits + 7) >> 3;
         byte[] g = grid.Payload;
@@ -534,22 +569,11 @@ public static partial class PlanetOcclusion
         var objects = IghwRelayout.Find(secs, ObjectsSection);
         var grid = IghwRelayout.Find(secs, GridSection);
         if (objects == null && grid == null) return null;
-        var o = objects == null ? null : Objects.Parse(collision.AsSpan(objects.Offset, objects.Size));
         var g = grid == null ? null : Grid.Parse(collision.AsSpan(grid.Offset, grid.Size).ToArray());
+        var o = objects == null ? null : Objects.Parse(collision.AsSpan(objects.Offset, objects.Size), g?.Shared == true);
         if (o == null || g == null) { why = "its occlusion sections (0x8200 / 0x8300) are not laid out as known"; return null; }
         if (g.Bits != o.Bits) { why = $"its occlusion grid has {g.Bits} bits per set for {o.Bits} objects"; return null; }
         return (o, g);
-    }
-
-    /// <summary>
-    /// The region has Resistance 2's occlusion (0x8300 grid version 6, not decoded). Its loader (EBOOT 0x658C84) matches objects
-    /// as A Crack in Time's does (table A UFrags by the 0x6200 +0x30 sphere, B Ties by the 0x7240 +0x40 sphere and TUID, 0x6588F0)
-    /// into a zeroed array of {byte, bit mask} words, so an object no record matches gets mask 0: never hidden.
-    /// </summary>
-    public static bool IsResistance2(byte[] collision)
-    {
-        var grid = IghwRelayout.Find(IghwRelayout.Sections(collision), GridSection);
-        return grid != null && grid.Size >= 4 && BinaryPrimitives.ReadInt32BigEndian(collision.AsSpan(grid.Offset)) == 6;
     }
 
     /// <summary>The collision file with new occlusion sections.</summary>
