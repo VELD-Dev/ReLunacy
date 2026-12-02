@@ -12,7 +12,7 @@ public static partial class TieAppender
     /// its TUID is a deleted placement's and its hash that placement's sphere's, or when no placement left in the level has
     /// its TUID. The indices after each removed one move down (all tables, C's +0x02 too; the extra object's follows the
     /// total) and the 0x8300 grid loses the same bits in every set. A file whose occlusion is not laid out as known is
-    /// left as it is and reported.
+    /// left as it is and reported. Resistance 2 (shared bits): the records go, no index moves and the grid is kept.
     /// </summary>
     private static void RemovePlanetEntries(Level level, string name, List<Doomed> doomed, byte[] zones, byte[] lookup, TieDeleteResult result)
     {
@@ -39,6 +39,14 @@ public static partial class TieAppender
         var gone = table.Where(r => hashes.TryGetValue(PlanetOcclusion.Objects.Tuid(r), out var h)
                                     && (h.Contains(PlanetOcclusion.Objects.HashOf(r)) || !left.Contains(PlanetOcclusion.Objects.Tuid(r)))).ToList();
         if (gone.Count == 0) return;
+        if (objects.Shared)
+        {
+            foreach (var r in gone) table.Remove(r);
+            byte[] kept = PlanetOcclusion.Write(file, objects, grid.Payload);
+            level.Set(name, kept);
+            result.Changes.Add($"{name}: {gone.Count} occlusion record(s) taken out");
+            return;
+        }
         var removed = gone.Select(PlanetOcclusion.Objects.Index).Where(i => i < objects.Bits).ToHashSet();
         if (removed.Count != gone.Count) { result.Problems.Add($"{name}: the occlusion table holds an index twice; the deleted Ties' records were kept"); return; }
 
@@ -75,7 +83,8 @@ public static partial class TieAppender
     /// hash; its bit in the 0x8300 grid is cleared in every set (what hid it at its old place says nothing of the new; a
     /// bake, or the never-culled flag, applies later in the save: <see cref="ApplyOcclusion"/>), and every cell has its
     /// far distances grown to reach its new sphere. No ray is cast here. A record that did not match (retail ships some)
-    /// is left: the game shows such an object always.
+    /// is left: the game shows such an object always. Resistance 2 (shared bits): records are left too, so a moved object
+    /// matches none (never hidden) and matches its own again when moved back; only the far distances grow.
     /// <paramref name="read"/> gives the files after the in-place writers (the collision moved too); zones.dat must be
     /// <paramref name="zonesBefore"/> moved in place. Returns the rewritten files (each region's collision.dat,
     /// assetstats.dat, level_cached.toc), what changed and the problems.
@@ -135,6 +144,21 @@ public static partial class TieAppender
                 continue;
             }
             var (objects, grid) = occlusion.Value;
+            if (grid.Shared)
+            {
+                // The region's objects: Ties its tables name, UFrags of a record with the old hash.
+                var named = objects.Tables[PlanetOcclusion.TableB].Concat(objects.Tables[PlanetOcclusion.TableC]).Select(PlanetOcclusion.Objects.Tuid).ToHashSet();
+                var hashes = objects.Tables[PlanetOcclusion.TableA].Select(PlanetOcclusion.Objects.HashOf).ToHashSet();
+                var spheres = ties.Where(t => named.Contains(t.Tuid)).Select(t => t.Sphere).Concat(ufrags.Where(u => hashes.Contains(u.Old)).Select(u => u.Sphere))
+                    .Select(s => new PlanetOcclusion.Placed(0, s)).ToList();
+                if (spheres.Count == 0) continue;
+                byte[] grown = PlanetOcclusion.Write(file, objects, PlanetOcclusion.GrowFar(grid, spheres));
+                if (grown.AsSpan().SequenceEqual(file)) continue;
+                level.Set(name, grown);
+                if (level.Get("assetstats.dat") != null) UpdateCollisionSize(level, file.Length, grown.Length, name);
+                changes.Add($"{name}: far distances reach {spheres.Count} moved object(s), never hidden unless baked");
+                continue;
+            }
             var placed = new List<PlanetOcclusion.Placed>();
             var used = new HashSet<byte[]>(ReferenceEqualityComparer.Instance);
             void Rebind(byte[]? r, uint hash, Vector4 sphere)

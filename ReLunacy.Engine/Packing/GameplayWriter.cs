@@ -217,11 +217,25 @@ public static partial class GameplayWriter
                 // Renamed layers first: everything below finds layers by the names the editor holds.
                 var layerChanges = new List<string>();
                 var layerProblems = new List<string>();
+                var gameplayBefore = gameplayNow;
+                byte[]? metadataBefore = plan.Entries.GetValueOrDefault($"{region.RegionName}/metadata.dat");
                 original = RenameLayers(files, region, original, plan, ref gameplayNow, layerChanges, layerProblems);
                 var structure = GameplayStructure.Apply(original, files.ReadOriginal($"{region.RegionName}/region.dat"), region,
                     plan.Entries.TryGetValue($"{region.RegionName}/metadata.dat", out var renamedMeta) ? renamedMeta : files.ReadOriginal($"{region.RegionName}/metadata.dat"), gameplayNow ?? files.ReadOriginal("gameplay.dat"));
                 if (structure?.Metadata is { } metadata) plan.Entries[$"{region.RegionName}/metadata.dat"] = metadata;
                 if (structure?.Gameplay is { } gameplayLayers) gameplayNow = gameplayLayers;
+                // The editor's settings already hold the references as the structural edits number them (a deletion
+                // moves the instances behind it up): written over the unchanged file they would name other instances.
+                if (structure is { Applied: false, Problems.Count: > 0 })
+                {
+                    plan.Problems.AddRange(structure.Problems.Select(p => $"{region.RegionName}: {p}"));
+                    plan.Problems.Add($"{region.RegionName}: nothing saved for this region, its structural edits could not be written");
+                    // The layer renames go too: gameplay.dat and metadata.dat as they were before this region.
+                    gameplayNow = gameplayBefore;
+                    if (metadataBefore != null) plan.Entries[$"{region.RegionName}/metadata.dat"] = metadataBefore;
+                    else plan.Entries.Remove($"{region.RegionName}/metadata.dat");
+                    continue;
+                }
                 byte[] basis = structure?.Bytes ?? original;
                 // Deleted instances the structural pass did not take out are still in the file: the patch counts their records.
                 IReadOnlyCollection<Entity>? undeleted = region.Deleted.Count == 0 ? null : structure?.Applied == true ? structure.NotDeleted : region.Deleted;
@@ -441,7 +455,9 @@ public static partial class GameplayWriter
                 foreach (var (name, bytes) in named.Files) { plan.Entries[name] = bytes; current[name] = bytes; }
             }
 
-            // Planet occlusion last, on everything above: bakes, never-culled flags, retail bits back (OcclusionBake).
+            // Stored lightmap bakes into their Ties' pairs (BakeLights), then planet occlusion last, on everything above:
+            // bakes, never-culled flags, retail bits back (OcclusionBake).
+            ApplyLightmaps(files, plan, current);
             ApplyOcclusion(files, regions, plan, current, afterSave);
         }
         if (shaderSwaps is { Count: > 0 })
@@ -475,17 +491,19 @@ public static partial class GameplayWriter
     {
         string level = OcclusionBake.LevelName(files);
         var stored = OcclusionBake.NeverCulled(level);
-        // UFrag keys come from the loaded zones.dat: read only when a UFrag flag is set or stored.
-        bool ufragFlags = stored.Any(k => k.Kind == OcclusionObjectKind.UFrag)
-                          || regions.SelectMany(r => r.Zones).SelectMany(z => z.UFrags.Entities).OfType<EntityUFrag>().Any(u => u.NeverCulled);
-        byte[]? zonesLoaded = ufragFlags ? files.ReadOriginal("zones.dat") : null, lookupLoaded = ufragFlags ? files.ReadOriginal("assetlookup.dat") : null;
+        // Keys come from the loaded zones.dat (a loaded Tie's file TUID, a UFrag's record): read only when a flag is set or stored.
+        bool anyFlags = stored.Count > 0 || regions.SelectMany(r => r.Zones).Any(z =>
+            z.TieInstances.Entities.OfType<EntityTie>().Any(t => t.NeverCulled) || z.UFrags.Entities.OfType<EntityUFrag>().Any(u => u.NeverCulled));
+        byte[]? zonesLoaded = anyFlags ? files.ReadOriginal("zones.dat") : null, lookupLoaded = anyFlags ? files.ReadOriginal("assetlookup.dat") : null;
+        var placed = zonesLoaded != null && lookupLoaded != null ? TieAppender.PlacementTuids(zonesLoaded, lookupLoaded) : [];
         var present = new HashSet<OcclusionKey>();
         var flagged = new HashSet<OcclusionKey>();
         foreach (var zone in regions.SelectMany(r => r.Zones))
         {
             foreach (var tie in zone.TieInstances.Entities.OfType<EntityTie>())
             {
-                var key = OcclusionKey.Tie(tie.Tuid);
+                if (OcclusionBake.FileTuid(tie, placed) is not { } tuid) continue;
+                var key = OcclusionKey.Tie(tuid);
                 present.Add(key);
                 if (tie.NeverCulled) flagged.Add(key);
             }
@@ -499,7 +517,8 @@ public static partial class GameplayWriter
         }
         // Deleted Ties leave the list too.
         foreach (var region in regions)
-            foreach (var (tie, _) in region.DeletedTies) present.Add(OcclusionKey.Tie(tie.Tuid));
+            foreach (var (tie, _) in region.DeletedTies)
+                if (OcclusionBake.FileTuid(tie, placed) is { } tuid) present.Add(OcclusionKey.Tie(tuid));
         var neverCulled = new HashSet<OcclusionKey>(stored);
         neverCulled.ExceptWith(present);
         neverCulled.UnionWith(flagged);
@@ -512,6 +531,20 @@ public static partial class GameplayWriter
         plan.Problems.AddRange(problems.Select(p => $"occlusion: {p}"));
         foreach (var (name, bytes) in written) { plan.Entries[name] = bytes; current[name] = bytes; }
         afterSave?.Add(() => { OcclusionBake.CommitFlags(level, present, flagged); OcclusionBake.Persist(); });
+    }
+
+    /// <summary>The project's lightmap bakes written into the Ties they are of (<see cref="TieAppender.ApplyLightmaps"/>).</summary>
+    private static void ApplyLightmaps(FileManager files, SavePlan plan, Dictionary<string, byte[]> current)
+    {
+        if (files.GameDefinition is not { } game || Importing.TieClassLayout.For(game.Id) is not { } layout) return;
+        var bakes = BakeLights.Bakes(OcclusionBake.LevelName(files));
+        if (bakes.Count == 0) return;
+        byte[]? Read(string name) => current.TryGetValue(name, out var held) ? held
+            : plan.Entries.TryGetValue(name, out var planned) ? planned : files.ReadOriginal(name);
+        var (written, changes, problems) = TieAppender.ApplyLightmaps(Read, bakes, layout.Kind);
+        plan.Changes.AddRange(changes.Select(c => $"lightmaps: {c}"));
+        plan.Problems.AddRange(problems.Select(p => $"lightmaps: {p}"));
+        foreach (var (name, bytes) in written) { plan.Entries[name] = bytes; current[name] = bytes; }
     }
 
     /// <summary>A line for the problems when renamed instances are named in the level's scripts: instances.lua.trimmed lists the
@@ -570,7 +603,10 @@ public static partial class GameplayWriter
 
         // Mobys: placement; their settings (record +0x0C offset, +0x10 size, like a Clue's) are written with the
         // others below.
-        var settingsUsers = new List<(string Label, uint Offset, uint Size, byte[] Settings)>();
+        var settingsUsers = new List<SettingsUser>();
+        // The record a settings user is, by its place in its table (for a block that changes size).
+        GpInstance Holder(GpKind kind, uint section, long record) =>
+            new(kind, (int)((record - prius.QuerySection(section).offset) / prius.QuerySection(section).length));
         if (Records(prius, MobyRecords, MobyMeta) is { } mobys)
             foreach (var moby in Counted(region.MobyInstances.Entities.OfType<EntityMoby>(), m => m.GameplayIndex))
             {
@@ -582,7 +618,8 @@ public static partial class GameplayWriter
                 if (Scalar(file, record + 0x2C, t.Scale.X)) what.Add("scale");
                 if (what.Count > 0) changes.Add($"Moby {moby.Name}: {string.Join(", ", what)}");
                 if (moby.Settings.Length > 0)
-                    settingsUsers.Add(($"Moby {moby.Name}", Word(original, record + 0x0C), Word(original, record + 0x10), moby.Settings));
+                    settingsUsers.Add(new($"Moby {moby.Name}", Word(original, record + 0x0C), Word(original, record + 0x10), moby.Settings,
+                        Holder(GpKind.Moby, MobyRecords, record)));
             }
 
         // Volumes and their Clues' settings.
@@ -610,7 +647,8 @@ public static partial class GameplayWriter
             }
             if (volume.BaseVolume.Clue is { } clue && clues != null && clues.TryTake(clue.Tuid, out long clueRecord))
             {
-                settingsUsers.Add(($"Clue {clue.Name}", Word(original, clueRecord + 0x04), Word(original, clueRecord + 0x08), clue.Settings));
+                settingsUsers.Add(new($"Clue {clue.Name}", Word(original, clueRecord + 0x04), Word(original, clueRecord + 0x08), clue.Settings,
+                    Holder(GpKind.Clue, ClueRecords, clueRecord)));
             }
         }
 
@@ -627,10 +665,12 @@ public static partial class GameplayWriter
                 if (Rotation(file, record + 0x14, controller.Transform.Rotation)) what.Add("rotation");
                 if (controller is not EntityCamera && Position(file, record + 0x20, controller.Transform.Scale)) what.Add("scale");
                 if (what.Count > 0) changes.Add($"{label} {controller.Name}: {string.Join(", ", what)}");
-                settingsUsers.Add(($"{label} {controller.Name}", Word(original, record), Word(original, record + 0x04), controller.Controller.Settings));
+                settingsUsers.Add(new($"{label} {controller.Name}", Word(original, record), Word(original, record + 0x04), controller.Controller.Settings,
+                    Holder(GpKind.Controller, ControllerRecords, record)));
             }
 
-        WriteSettings(file, original, settingsUsers, changes, problems, afterSave);
+        var resized = new List<(GpInstance Holder, byte[] Block)>();
+        WriteSettings(file, original, GameplayGroupReader.FormOf(prius), settingsUsers, changes, problems, afterSave, resized);
 
         // Paths: their points, where the count is the file's.
         if (Records(prius, PathRecords, PathMeta) is { } paths)
@@ -662,6 +702,21 @@ public static partial class GameplayWriter
         // Pods: their member lists (may grow the file; see PodWriter). A save that went through the structural pass
         // (GameplayStructure) has written them already.
         if (!skipPods) file = PodWriter.Patch(file, region.Pods, changes, problems).Bytes;
+
+        // Settings blocks that changed size (a pooled reference set or unset): laid in again through the document.
+        if (resized.Count > 0)
+        {
+            try
+            {
+                var doc = GpPriusDocument.Parse(file);
+                foreach (var (holder, block) in resized) doc.ReplaceSettings(holder, block);
+                file = doc.Serialize();
+            }
+            catch (Exception e)
+            {
+                problems.Add($"settings that change size could not be written ({e.Message}); their reference changes are not saved");
+            }
+        }
 
         return (file, changes, problems);
     }
@@ -736,7 +791,10 @@ public static partial class GameplayWriter
         if (Quaternion.Dot(q, held) < 0f) q = -q;
         if (MathF.Max(MathF.Max(MathF.Abs(q.X - held.X), MathF.Abs(q.Y - held.Y)), MathF.Max(MathF.Abs(q.Z - held.Z), MathF.Abs(q.W - held.W))) < 1e-6f)
             return false;
+        // Near a quarter turn of pitch the angles do not come back to the rotation to 1e-6, so a file that already holds
+        // the angles this would write is not rewritten (every later save would otherwise rewrite it).
         var euler = ToEuler(value);
+        if (Close(euler.X, Float(file, at)) && Close(euler.Y, Float(file, at + 4)) && Close(euler.Z, Float(file, at + 8))) return false;
         Put(file, at, euler.X); Put(file, at + 4, euler.Y); Put(file, at + 8, euler.Z);
         return true;
     }
@@ -750,7 +808,8 @@ public static partial class GameplayWriter
     public static Vector3 ToEuler(Quaternion q)
     {
         var m = Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(q));
-        float y = MathF.Asin(Math.Clamp(-m.M13, -1f, 1f));
+        // atan2 rather than asin: asin loses half its digits near a quarter turn.
+        float y = MathF.Atan2(-m.M13, MathF.Sqrt(m.M11 * m.M11 + m.M12 * m.M12));
         float x = MathF.Atan2(m.M23, m.M33);
         float z = MathF.Atan2(m.M12, m.M11);
         return new Vector3(x, y, z);
@@ -788,19 +847,34 @@ public static partial class GameplayWriter
     /// replaced the file (<paramref name="afterSave"/>), every instance of a written block is given the written
     /// bytes: an untouched sibling still holding the old ones would otherwise write them back on the next save.
     /// </summary>
-    private static void WriteSettings(byte[] file, byte[] original, List<(string Label, uint Offset, uint Size, byte[] Settings)> users,
-        List<string> changes, List<string> problems, List<Action>? afterSave)
+    /// <summary>A Moby, Clue or controller whose settings the editor holds: the block its record names and its record.</summary>
+    private readonly record struct SettingsUser(string Label, uint Offset, uint Size, byte[] Settings, GpInstance Holder);
+
+    /// <summary>
+    /// The settings blocks the editor changed, each written once (a block several instances share takes the first edit).
+    /// A pooled block (All 4 One, Into the Nexus) is laid out again with its references (<see cref="GpPriusDocument.WritePooledStruct"/>):
+    /// in place when its size holds, else listed in <paramref name="resized"/> for the document to take.
+    /// </summary>
+    private static void WriteSettings(byte[] file, byte[] original, GameplayGroupReader.SettingsForm form, List<SettingsUser> users,
+        List<string> changes, List<string> problems, List<Action>? afterSave, List<(GpInstance Holder, byte[] Block)> resized)
     {
         foreach (var block in users.Where(u => u.Offset != 0).GroupBy(u => u.Offset))
         {
             var members = block.ToList();
-            var edited = members.Where(u => !SameAsFile(original, u.Offset, u.Size, u.Settings)).ToList();
+            bool pooled = form.Pooled && GpPriusDocument.InnerSections(original.AsSpan((int)block.Key, (int)Math.Min(members[0].Size, original.Length - block.Key))).Count > 0;
+            var edited = members.Where(u => pooled
+                ? !form.Struct(u.Offset, u.Size).AsSpan().SequenceEqual(u.Settings)
+                : !SameAsFile(original, u.Offset, u.Size, u.Settings)).ToList();
             if (edited.Count == 0) continue;
             var chosen = edited[0];
             foreach (var other in edited.Skip(1))
                 if (!other.Settings.AsSpan().SequenceEqual(chosen.Settings))
                     problems.Add($"{other.Label}: its settings are shared with {chosen.Label}, edited differently; {chosen.Label}'s were written");
-            if (!Settings(file, original, chosen.Offset, chosen.Size, chosen.Settings, out string? problem))
+            if (pooled)
+            {
+                if (!PooledSettings(file, original, form, chosen, problems, resized)) continue;
+            }
+            else if (!Settings(file, original, chosen.Offset, chosen.Size, chosen.Settings, out string? problem))
             {
                 if (problem != null) problems.Add($"{chosen.Label}: {problem}");
                 continue;
@@ -815,6 +889,27 @@ public static partial class GameplayWriter
                     if (member.Settings.Length == written.Length) written.CopyTo(member.Settings, 0);
             });
         }
+    }
+
+    /// <summary>A pooled settings block written with the editor's struct; false when nothing changed or it could not be.</summary>
+    private static bool PooledSettings(byte[] file, byte[] original, GameplayGroupReader.SettingsForm form, SettingsUser user,
+        List<string> problems, List<(GpInstance Holder, byte[] Block)> resized)
+    {
+        if (user.Offset + (long)user.Size > original.Length) return false;
+        byte[] block = original.AsSpan((int)user.Offset, (int)user.Size).ToArray();
+        var found = new List<string>();
+        byte[] now;
+        try { now = GpPriusDocument.WritePooledStruct(block, user.Settings, form.Target, found); }
+        catch (Exception e)
+        {
+            problems.Add($"{user.Label}: settings not written ({e.Message})");
+            return false;
+        }
+        foreach (var p in found) problems.Add($"{user.Label}: {p}");
+        if (now.AsSpan().SequenceEqual(block)) return false;
+        if (now.Length == block.Length) now.CopyTo(file, user.Offset);
+        else resized.Add((user.Holder, now));
+        return true;
     }
 
     /// <summary>Whether a settings struct is what the file holds (unedited).</summary>

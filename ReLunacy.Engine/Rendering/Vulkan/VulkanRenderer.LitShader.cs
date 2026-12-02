@@ -67,7 +67,28 @@ public sealed unsafe partial class VulkanRenderer
     vec4 uPostParams;
     vec4 uNewEngineFog; uvec4 uNewEngineFogTable[128];
     vec4 uAtmColour; vec4 uAtmExtinction; vec4 uAtmDirection; vec4 uAtmPhase; uvec4 uInscatterTable[128];
+    vec4 uBakeLightInfo; vec4 uBakeLights[128];
 };
+// The editor's bake lights at a point (EntityBakeLight.Attenuation / Cone, unshadowed): the preview of a lightmap bake.
+vec3 bakeLightPreview(vec3 p, vec3 n) {
+    vec3 sum = vec3(0.0);
+    int count = int(uBakeLightInfo.x + 0.5);
+    for (int i = 0; i < count; i++) {
+        vec4 a = uBakeLights[4 * i], b = uBakeLights[4 * i + 1], c = uBakeLights[4 * i + 2], d = uBakeLights[4 * i + 3];
+        vec3 l = -c.xyz;
+        float strength = 1.0;
+        if (a.w < 1.5) {
+            vec3 v = a.xyz - p;
+            float dist = length(v);
+            l = v / max(dist, 1e-6);
+            float r = dist / max(b.w, 1e-6), window = max(1.0 - r * r * r * r, 0.0);
+            strength = window * window / pow(max(dist, 0.25), c.w);
+            if (a.w > 0.5) strength *= smoothstep(d.y, d.x, dot(-l, c.xyz));
+        }
+        sum += b.rgb * strength * max(dot(n, l), 0.0);
+    }
+    return sum;
+}
 ";
 
     // QForce's atmosphere pass (EBOOT 0x006FA0D8 mode 2, fragment shaders 0x87 + k of 0x00F10100, groups
@@ -624,6 +645,7 @@ void shadeInner(out vec3 litColor, out float litAlpha) {
         unbakedFill = instanceLight.ambient.xyz;
     float shadowLight = uOldEngineMode > 0.5 ? 1.0 : 0.2 * sunS + 0.8;
     vec3 lighting = mix(unbakedFill, max(bakedDiffuseLight, selectedFloor), hasBaked) * shadowLight + emissive * emissiveGain;
+    if (instanceLight.layers.y > 0.5) lighting += bakeLightPreview(fWorldPos, worldNormal);
     if (oldUFrag) lighting *= fUFragVertexScales.x;
     float bakedSpecLight = fallOfManBake ? 1.0 : mix(1.0, bakedColour.a, hasBaked);
     vec3 reflDir = reflect(-viewDir, worldNormal);

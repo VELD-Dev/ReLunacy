@@ -827,6 +827,16 @@ public class LunaWindow : IDisposable
         // Every load ends here (a level, a region switch, the reload after a save): the never-culled flags come back
         // from the project, or the next save would write them all away.
         if (fileManager != null) Engine.Packing.OcclusionBake.LoadFlags(fileManager, EntityManager.Singleton.Regions.ToList());
+        // Bake lights live in the project only.
+        if (fileManager != null)
+        {
+            Engine.Packing.BakeLights.Load(fileManager, EntityManager.Singleton.Regions.ToList());
+            // Marks the Ties a lightmap bake takes, for the bake lights' preview.
+            Engine.Packing.LightmapBakeJob.Survey(fileManager, EntityManager.Singleton.Regions.ToList());
+        }
+        _bakeLights = null;
+        // A new scene: what was found in the last one (moons to copy, surveys, the explorer's tree) is found again.
+        EntityManager.StructureVersion++;
 
         foreach (var listener in openFrames.OfType<ILevelListener>())
             listener.OnLevelLoaded();
@@ -1104,6 +1114,20 @@ if (IsSpaceSector) ToolsMenuDraw.MoonSpace();
         }
     }
 
+    private string? _bakeLights;
+
+    /// <summary>Bake lights are kept in the project, not the files: a change goes there once no mouse button holds an edit.</summary>
+    private void StoreBakeLights()
+    {
+        if (fileManager == null || Level == null || ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
+        var regions = EntityManager.Singleton.Regions;
+        string now = Engine.Packing.BakeLights.Signature(regions);
+        if (_bakeLights == null) { _bakeLights = now; return; }
+        if (now == _bakeLights) return;
+        _bakeLights = now;
+        Engine.Packing.BakeLights.Store(fileManager, regions);
+    }
+
     protected virtual void Update(double deltaTime)
     {
         Entity.EntitiesRenderedThisFrame = 0;
@@ -1115,6 +1139,7 @@ if (IsSpaceSector) ToolsMenuDraw.MoonSpace();
         // passes EditorSettings.EnableLighting to VulkanRenderer.Frame and assigns
         // RetailBackfaceCulling), so neither goes through the asset manager.
         AssetManager?.SetTextureFiltering(EditorSettings.TextureFiltering);
+        StoreBakeLights();
 
         // Captured here rather than at the point isOpen flips false (TryCloseFirstFrame, or the
         // window's own tab close button mutating it directly via Begin's ref isOpen) so this covers

@@ -274,13 +274,11 @@ public static partial class TieAppender
     /// <summary>Unbaked lighting for a placement of a class with no placement: no lightmap pair, and VertexCount prelight words
     /// at the end of the zone's slice, all the template's most common word (a neutral value; the baker's job later).</summary>
     private static string ImportedLighting(Level level, List<(ulong Tuid, int Offset, int Length)> lightingPointers, int slice, Source src,
-        byte[] srcBlob, byte[] record, RegisteredTieClass cls, out byte[]? newSlice)
+        byte[] srcBlob, byte[] record, RegisteredTieClass cls, bool resistance2, out byte[]? newSlice)
     {
         const uint none = 0xFFFFFFFF;
         newSlice = null;
-        BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(0x5A), 0xFFFF);
-        BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(0x64), 0);
-        BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(0x66), 0);
+        ClearBakedLight(record, src.Baked, resistance2);
         if (slice < 0 || cls.VertexCount <= 0)
         {
             BinaryPrimitives.WriteUInt32BigEndian(record.AsSpan(0x54), none);

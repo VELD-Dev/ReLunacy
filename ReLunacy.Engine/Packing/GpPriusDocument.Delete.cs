@@ -251,15 +251,23 @@ public sealed partial class GpPriusDocument
                 for (int i = 0; i < Count(kind); i++)
                     if (!dead.Contains(new GpInstance(kind, i))) PruneLists(new GpInstance(kind, i), deadWords, result);
 
-        // 3. Settings words and Clue links: a deleted one is cleared, a moved one rewritten.
+        // 3. Settings words and Clue links: a deleted one is cleared, a moved one rewritten. A pooled field's fix-up and
+        // entry go with it, the block laid out again once all its fields are known.
+        var pooledFields = new Dictionary<GpInstance, List<int>>();
         foreach (var slot in Slots(shared: false))
         {
             // A Clue's link to a deleted volume goes with the Clue; list elements are cut out above.
             if (slot.Kind is SlotKind.Member or SlotKind.Unresolved or SlotKind.Link or SlotKind.ListItem || !dead.Contains(slot.Target)) continue;
-            PutWord(slot.Section, slot.At, 0);
+            if (Pooled && SettingsOf(slot.Holder).Block is { } pooledBlock && slot.Section == pooledBlock.Target)
+            {
+                if (!pooledFields.TryGetValue(slot.Holder, out var list)) pooledFields[slot.Holder] = list = [];
+                list.Add(slot.At - pooledBlock.TargetAt);
+            }
+            else PutWord(slot.Section, slot.At, 0);
             result.ReferencesCleared++;
             result.Changes.Add($"{slot.Holder.Kind} {Name(slot.Holder)} {slot.Where}: {names[slot.Target]} cleared");
         }
+        ClearPooledFields(pooledFields);
         if (!Pooled)
             foreach (var slot in Slots(shared: false))
             {
@@ -319,18 +327,7 @@ public sealed partial class GpPriusDocument
         }
         if (removedItems == 0) return;
         byte[] now = g.Serialize();
-        var (section, at) = (block.Target, block.TargetAt);
-        Splice(section, at, size, now);
-        // Every record using the block holds its size.
-        foreach (var kind in new[] { GpKind.Moby, GpKind.Clue, GpKind.Controller })
-            for (int i = 0; i < Count(kind); i++)
-            {
-                var (b, s) = SettingsOf(new GpInstance(kind, i));
-                if (b == null || b.Target != section || b.TargetAt != at || s != size) continue;
-                var records = RecordsOf(kind)!;
-                int field = RecordAt(new GpInstance(kind, i)) + kind switch { GpKind.Moby => 0x10, GpKind.Clue => 0x08, _ => 0x04 };
-                PutWord(records, field, (uint)now.Length);
-            }
+        ReplaceSettings(holder, now);
         result.Changes.Add($"{holder.Kind} {Name(holder)}: {removedItems} list element(s) removed ({size} -> {now.Length} bytes of settings)");
         result.ReferencesCleared += removedItems;
     }

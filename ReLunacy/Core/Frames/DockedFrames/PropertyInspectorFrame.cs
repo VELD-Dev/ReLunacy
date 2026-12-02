@@ -281,6 +281,8 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
             RenderScriptUsers(volumeEntity, "Volume", volumeEntity.BaseVolume.Index);
             RenderVolumeScripts(volumeEntity);
         }
+        else if (SelectedEntity is EntityBakeLight bakeLight)
+            RenderBakeLight(bakeLight);
         else if (SelectedEntity is EntityController controllerEntity)
         {
             var controller = controllerEntity.Controller;
@@ -1809,7 +1811,7 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
     /// such words (All 4 One, Into the Nexus).</summary>
     private static string? ReferenceIdText(EntityRegion? region, string kind, int index)
     {
-        if (region?.References.Encode(kind, index) is not { } word) return null;
+        if (region?.References is not { Pooled: false } refs || refs.Encode(kind, index) is not { } word) return null;
         int layer = (int)(word >> 16) & 0x3FF;
         string layerName = layer < region.Layers.Count ? $" {region.Layers[layer]}" : "";
         return $"0x{word:X8}  ({kind}, layer {layer}{layerName}, #{word & 0xFFF})";

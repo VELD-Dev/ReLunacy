@@ -20,6 +20,7 @@ public sealed class OcclusionScene
     private readonly float[] _box;
     private readonly int[] _first, _count;
 
+    /// <summary>The collision the scene was built from; empty for one of plain triangles (<see cref="FromTriangles"/>).</summary>
     public LevelCollision Collision { get; }
     public int TriangleCount => _instance.Length;
 
@@ -68,6 +69,18 @@ public sealed class OcclusionScene
                     break;
             }
         }
+        return Make(collision, points, owners, surfaces);
+    }
+
+    /// <summary>The scene of world-space triangles (three points each), every one of instance <paramref name="owner"/>.</summary>
+    public static OcclusionScene FromTriangles(IReadOnlyList<Vector3> points, int owner = 0)
+    {
+        int count = points.Count / 3;
+        return Make(LevelCollision.Empty, points, Enumerable.Repeat(owner, count).ToList(), Enumerable.Repeat(-1, count).ToList());
+    }
+
+    private static OcclusionScene Make(LevelCollision collision, IReadOnlyList<Vector3> points, IReadOnlyList<int> owners, IReadOnlyList<int> surfaces)
+    {
         int count = owners.Count;
         var tri = new float[9 * count];
         var centre = new Vector3[count];

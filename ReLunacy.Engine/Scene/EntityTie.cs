@@ -35,6 +35,16 @@ public class EntityTie : Entity
 
     public void MarkSaved() => SavedMatrix = Transform.GetMatrix();
 
+    private readonly Transform _loaded;
+
+    /// <summary>The last lightmap survey (<see cref="Packing.LightmapBakeJob.Survey"/>) took this placement: new or moved since retail.</summary>
+    public bool InBakeSurvey { get; set; }
+
+    /// <summary>A lightmap bake would take this placement (made in the editor, moved, or surveyed): the viewport previews the
+    /// bake lights on it.</summary>
+    public bool TakesBakeLights => New != null || InBakeSurvey || Transform.Translation != _loaded.Translation
+        || Transform.Rotation != _loaded.Rotation || Transform.Scale != _loaded.Scale;
+
     /// <summary>Planet regions: the occlusion grid never hides this placement (its bit cleared in every cell, far
     /// distances grown to reach it); cleared again, it gets its retail or baked bits back. A plain value: the editor's undo
     /// sets it back; it is kept in the project by a save and set at load by <see cref="Packing.OcclusionBake.LoadFlags"/>.</summary>
@@ -60,6 +70,7 @@ public class EntityTie : Entity
 
         SourceOffset = (tieInstance as Assets.Geometry.PlacedInstance<ITie>)?.SourceOffset ?? -1;
         SavedMatrix = Transform.GetMatrix();
+        _loaded = new Transform { Translation = translation, Rotation = rotation, Scale = scale };
 
         var (center, radius) = BaseTie.GetBoundingSphere();
         BoundingSphere = new Vector4(center, radius);

@@ -79,6 +79,7 @@ public static partial class TieAppender
     ///   - records bound to nothing (retail ships some), C records otherwise: left.
     /// Only bits that differ are written. A region whose file is the pristine one and has no state is skipped. No ray is
     /// cast. <paramref name="read"/> gives the files as the save has made them (zones.dat after the moves and appends).
+    /// Resistance 2 (shared bits): <see cref="ApplySharedOcclusion"/>.
     /// Returns the rewritten files (collision.dat, assetstats.dat, level_cached.toc), what changed and the problems.
     /// </summary>
     public static (Dictionary<string, byte[]> Files, List<string> Changes, List<string> Problems) ApplyOcclusion(Func<string, byte[]?> read,
@@ -112,6 +113,11 @@ public static partial class TieAppender
             }
             var (ties, ufrags) = objectsOfZones.Value;
             var ufragsByHash = ufrags.ToLookup(u => PlanetOcclusion.Hash(u.Sphere));
+            if (grid.Shared)
+            {
+                ApplySharedOcclusion(level, name, file, objects, grid, st, pristine, readPristine, ties, ufragsByHash, changes, problems);
+                continue;
+            }
 
             string cells = grid.CellsKey();
             var bakes = new Dictionary<OcclusionKey, OcclusionBakeEntry>();
@@ -233,6 +239,166 @@ public static partial class TieAppender
         UpdateToc(level, problems);
         foreach (string name in level.Changed) files[name] = level.Files[name];
         return (files, changes, problems);
+    }
+
+    /// <summary>
+    /// <see cref="ApplyOcclusion"/> on a Resistance 2 region, whose objects share the grid's 2048 bits, all in use
+    /// (<see cref="PlanetOcclusion.SharedBits"/>). Made again from retail's records and sets (the pristine file's, or the
+    /// file's when it has none), so the result depends on the state alone:
+    ///   - each baked object (a bake for its pose on this grid) gets a bit of its own, set in its baked cells: a bit no record
+    ///     uses, else one freed by merging the two retail groups whose sets are most alike (the kept bit holds the cells both
+    ///     hid from, so their objects are only ever shown more; <see cref="PlanetOcclusion.CheapestMerges"/>);
+    ///   - a retail record bound to its object (TUID and hash, as the game matches): left out when the object is never
+    ///     culled or baked, else kept (on its merged bit);
+    ///   - a retail record bound to nothing: kept while the file still has it (a deleted placement's is gone; a moved
+    ///     object's stays and matches it again when it is moved back);
+    ///   - any other record (a former bake's) goes: its object is never hidden.
+    /// Far distances are the file's, grown to reach never-culled and baked objects from the cells they are seen from.
+    /// </summary>
+    private static void ApplySharedOcclusion(Level level, string name, byte[] file, PlanetOcclusion.Objects objects, PlanetOcclusion.Grid grid,
+        OcclusionRegionState st, byte[]? pristine, Func<string, byte[]?> readPristine, Dictionary<ulong, ZoneTie> ties,
+        ILookup<uint, ZoneUFrag> ufragsByHash, List<string> changes, List<string> problems)
+    {
+        string cells = grid.CellsKey();
+        var bakes = new Dictionary<OcclusionKey, OcclusionBakeEntry>();
+        foreach (var b in st.Bakes) if (b.Cells == cells) bakes[b.Key] = b;
+        var (baseline, baseGrid) = pristine != null && PlanetOcclusion.Read(pristine, out _) is var (po, pg) && pg.Shared && pg.CellsKey() == cells
+            ? (po, pg) : (objects, grid);
+
+        // The objects with a valid bake, found where they are now.
+        var ufragsByKey = ufragsByHash.SelectMany(g => g).ToDictionary(u => u.Key);
+        var baked = new SortedDictionary<string, (OcclusionKey Key, OcclusionBakeEntry Bake, byte[] Sphere)>(StringComparer.Ordinal);
+        foreach (var (key, bake) in bakes)
+        {
+            if (st.NeverCulled.Contains(key)) continue;
+            if (key.Kind == OcclusionObjectKind.Tie && ties.TryGetValue(key.Tuid, out var tie) && bake.Matches(tie.Pose)) baked[key.ToString()] = (key, bake, tie.Sphere);
+            else if (key.Kind == OcclusionObjectKind.UFrag && ufragsByKey.TryGetValue(key, out var u) && bake.Matches(OcclusionBake.SpherePose(u.Sphere)))
+                baked[key.ToString()] = (key, bake, u.Sphere);
+        }
+
+        // Bits for them: unused ones first, then merges.
+        var columns = PlanetOcclusion.Columns(baseGrid);
+        var users = new int[columns.Length];
+        foreach (var r in baseline.Tables.SelectMany(t => t)) users[PlanetOcclusion.Objects.Index(r)]++;
+        var kept = new HashSet<int>();
+        if (baseline.Extra != 0 && baseline.Total < columns.Length) kept.Add(baseline.Total);
+        var free = Enumerable.Range(0, columns.Length).Where(b => users[b] == 0 && !kept.Contains(b)).ToList();
+        foreach (int b in free) kept.Add(b);
+        var merges = baked.Count > free.Count ? PlanetOcclusion.CheapestMerges(columns, users, kept, baked.Count - free.Count) : [];
+        var remap = new Dictionary<int, int>();
+        foreach (var (keep, freed) in merges)
+        {
+            for (int w = 0; w < columns[keep].Length; w++) columns[keep][w] &= columns[freed][w];
+            remap[freed] = keep;
+            free.Add(freed);
+        }
+        int Remap(int bit) => remap.TryGetValue(bit, out int to) ? to : bit;
+
+        var reach = new List<PlanetOcclusion.Placed>();
+        var used = new HashSet<ZoneUFrag>(ReferenceEqualityComparer.Instance);
+        var groupOf = new Dictionary<OcclusionKey, ulong>();
+        var bakedKeys = baked.Values.Select(b => b.Key).ToHashSet();
+        int neverCulled = 0;
+        for (int t = 0; t < objects.Tables.Length; t++)
+        {
+            // Records the file holds, by all but their index (a merge renumbers).
+            var present = new Dictionary<string, int>();
+            foreach (var r in objects.Tables[t]) present[Convert.ToHexString(r, 2, 14)] = present.GetValueOrDefault(Convert.ToHexString(r, 2, 14)) + 1;
+            var now = new List<byte[]>(baseline.Tables[t].Count);
+            foreach (var original in baseline.Tables[t])
+            {
+                var r = (byte[])original.Clone();
+                PlanetOcclusion.Objects.SetIndex(r, Remap(PlanetOcclusion.Objects.Index(r)));
+                if (t == PlanetOcclusion.TableC) BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(2), (ushort)Remap(BinaryPrimitives.ReadUInt16LittleEndian(r.AsSpan(2))));
+                ulong tuid = PlanetOcclusion.Objects.Tuid(r);
+                uint hash = PlanetOcclusion.Objects.HashOf(r);
+                OcclusionKey? key = null;
+                byte[]? sphere = null;
+                if (t == PlanetOcclusion.TableB && ties.TryGetValue(tuid, out var tie) && PlanetOcclusion.Hash(tie.Sphere) == hash)
+                    (key, sphere) = (OcclusionKey.Tie(tuid), tie.Sphere);
+                else if (t == PlanetOcclusion.TableA)
+                {
+                    var candidates = ufragsByHash[hash].Where(u => !used.Contains(u)).ToList();
+                    if (candidates.Count > 1 && candidates.Where(u => u.Groups.Contains(tuid)).ToList() is { Count: > 0 } inGroup) candidates = inGroup;
+                    if (candidates.Count > 0) { used.Add(candidates[0]); (key, sphere) = (candidates[0].Key, candidates[0].Sphere); groupOf[candidates[0].Key] = tuid; }
+                }
+                if (key is not { } k)
+                {
+                    string id = Convert.ToHexString(original, 2, 14);
+                    if (present.GetValueOrDefault(id) > 0) { present[id]--; now.Add(r); }
+                    continue;
+                }
+                if (st.NeverCulled.Contains(k)) { neverCulled++; reach.Add(new PlanetOcclusion.Placed(0, ReadSphere(sphere!, 0))); continue; }
+                if (!bakedKeys.Contains(k)) now.Add(r);
+            }
+            objects.Tables[t].Clear();
+            objects.Tables[t].AddRange(now);
+        }
+
+        // One record per baked object, on its own bit.
+        int bakedCount = 0, unfit = 0;
+        byte[]? pristineZones = null, pristineLookup = null;
+        foreach (var (key, bake, sphereBytes) in baked.Values)
+        {
+            int table = key.Kind == OcclusionObjectKind.Tie ? PlanetOcclusion.TableB : PlanetOcclusion.TableA;
+            ulong tuid = key.Tuid;
+            if (key.Kind == OcclusionObjectKind.UFrag)
+            {
+                pristineZones ??= readPristine("zones.dat");
+                pristineLookup ??= readPristine("assetlookup.dat");
+                if (UFragGroup(key, ufragsByHash, baseline, groupOf, pristineZones, pristineLookup) is not { } group)
+                {
+                    problems.Add($"{name}: UFrag {key}: its group is not known, left never hidden");
+                    reach.Add(new PlanetOcclusion.Placed(0, ReadSphere(sphereBytes, 0)));
+                    unfit++;
+                    continue;
+                }
+                tuid = group;
+            }
+            if (bakedCount >= free.Count)
+            {
+                reach.Add(new PlanetOcclusion.Placed(0, ReadSphere(sphereBytes, 0)));
+                unfit++;
+                continue;
+            }
+            int bit = free[bakedCount++];
+            Array.Clear(columns[bit]);
+            foreach (int c in bake.Hidden) if (c >= 0 && c < baseGrid.Records) columns[bit][c >> 6] |= 1UL << (c & 63);
+            reach.Add(new PlanetOcclusion.Placed(bit, ReadSphere(sphereBytes, 0), bake.Hidden.ToHashSet()));
+            var list = objects.Tables[table];
+            var record = (byte[])(list.Find(r => PlanetOcclusion.Objects.Tuid(r) == tuid) ?? list.FirstOrDefault() ?? new byte[16]).Clone();
+            PlanetOcclusion.Objects.SetIndex(record, bit);
+            PlanetOcclusion.Objects.SetHash(record, PlanetOcclusion.Hash(sphereBytes));
+            BinaryPrimitives.WriteUInt64BigEndian(record.AsSpan(8), tuid);
+            list.Add(record);
+        }
+
+        // Sets from the columns, far distances the file's, grown.
+        var sets = PlanetOcclusion.Grid.Parse(PlanetOcclusion.WithColumns(grid, columns))!;
+        byte[] newFile = PlanetOcclusion.Write(file, objects, reach.Count > 0 ? PlanetOcclusion.GrowFar(sets, reach) : sets.Payload);
+        if (newFile.AsSpan().SequenceEqual(file)) return;
+        level.Set(name, newFile);
+        if (level.Get("assetstats.dat") != null) UpdateCollisionSize(level, file.Length, newFile.Length, name);
+        changes.Add($"{name}: occlusion records set ({neverCulled} never culled, {bakedCount} baked, {merges.Count} retail group(s) merged)");
+        if (unfit > 0) problems.Add($"{name}: {unfit} baked object(s) got no bit, left never hidden");
+    }
+
+    /// <summary>The 0x6280 group TUID a UFrag's table A record must hold: its bound record's, else the one record whose hash is
+    /// that of its pristine sphere (its retail record, left when it moved), else its zone's only group.</summary>
+    private static ulong? UFragGroup(OcclusionKey key, ILookup<uint, ZoneUFrag> ufragsByHash, PlanetOcclusion.Objects objects,
+        Dictionary<OcclusionKey, ulong> groupOf, byte[]? pristineZones, byte[]? pristineLookup)
+    {
+        if (groupOf.TryGetValue(key, out ulong bound)) return bound;
+        var u = ufragsByHash.SelectMany(g => g).First(x => x.Key == key);
+        if (pristineZones != null && pristineLookup != null
+            && ZoneObjects(pristineZones, pristineLookup).UFrags.FirstOrDefault(x => x.Key == key) is { } old)
+        {
+            uint hash = PlanetOcclusion.Hash(old.Sphere);
+            var groups = objects.Tables[PlanetOcclusion.TableA].Where(r => PlanetOcclusion.Objects.HashOf(r) == hash)
+                .Select(PlanetOcclusion.Objects.Tuid).Where(u.Groups.Contains).Distinct().ToList();
+            if (groups.Count == 1) return groups[0];
+        }
+        return u.Groups.Count == 1 ? u.Groups.First() : null;
     }
 
     /// <summary>The bits any cell holds.</summary>

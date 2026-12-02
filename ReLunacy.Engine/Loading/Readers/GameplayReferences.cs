@@ -4,8 +4,8 @@ namespace ReLunacy.Engine.Loading.Readers;
 /// A region's instances as a settings field names them, so the editor can read a reference word and write a new
 /// one. A Crack in Time stores a reference inline, as two u16: (kind &lt;&lt; 10 | layer, 0xF000 | index), the index
 /// counting that kind's instances within that editor layer in file order - the same pair instances.lua writes as
-/// handle:new(layer, index). All 4 One and Into the Nexus point into a pool instead, which is not written here
-/// (<see cref="Editable"/> is false for them).
+/// handle:new(layer, index). All 4 One and Into the Nexus point into a pool of (TUID, kind) entries instead
+/// (<see cref="Pooled"/>): the editor holds their references in the same handle form, and a save writes the entries.
 ///
 /// An instance's <c>Index</c> here is its handle in the editor: its place in the loaded table, and for one made in
 /// the editor a number past every loaded one (see NewInstance). What a word holds is not that number but the
@@ -16,7 +16,7 @@ namespace ReLunacy.Engine.Loading.Readers;
 /// </summary>
 public sealed class GameplayReferences
 {
-    public static readonly GameplayReferences None = new(false, []);
+    public static readonly GameplayReferences None = new(false, false, []);
 
     /// <summary>An instance the editor changed: a new one, or a loaded one in another layer than the file has it.</summary>
     public readonly record struct Change(string Kind, int Index, string Name, ushort Layer, bool IsNew);
@@ -39,12 +39,16 @@ public sealed class GameplayReferences
     private HashSet<(string Kind, int Index)> _deletedNow = [];
     private bool _stale = true;
 
-    /// <summary>Whether a reference can be built for this region (the inline form).</summary>
+    /// <summary>Whether a reference can be built for this region.</summary>
     public bool Editable { get; }
 
-    public GameplayReferences(bool editable, List<(string Kind, IReadOnlyList<(string Name, ushort Layer)> Instances)> kinds)
+    /// <summary>Whether the file holds pool entries rather than the handle words the editor shows (All 4 One, Into the Nexus).</summary>
+    public bool Pooled { get; }
+
+    public GameplayReferences(bool editable, bool pooled, List<(string Kind, IReadOnlyList<(string Name, ushort Layer)> Instances)> kinds)
     {
         Editable = editable;
+        Pooled = pooled;
         _kinds = kinds;
     }
 

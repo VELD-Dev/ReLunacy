@@ -40,8 +40,8 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
     {
         None = 0,
         Mobys = 1, Ties = 2, UFrags = 4, Volumes = 8, Cameras = 16, Paths = 32, Navmesh = 64, Controllers = 128, Shrubs = 256,
-        Water = 512,
-        All = Mobys | Ties | UFrags | Volumes | Cameras | Paths | Navmesh | Controllers | Shrubs | Water,
+        Water = 512, BakeLights = 1024,
+        All = Mobys | Ties | UFrags | Volumes | Cameras | Paths | Navmesh | Controllers | Shrubs | Water | BakeLights,
     }
 
     private enum Grouping { None, Asset, AssetFolder }
@@ -59,6 +59,7 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
         (Kinds.Paths, Icons.BezierCurve, "GUI_Frame_EntityExplorer_Paths", new(0.9f, 0.6f, 0.95f, 1f)),
         (Kinds.Navmesh, Icons.Route, "GUI_Frame_EntityExplorer_Navmesh", new(0.5f, 0.85f, 0.85f, 1f)),
         (Kinds.Water, Icons.Droplet, "GUI_Frame_EntityExplorer_Water", new(0.4f, 0.65f, 1f, 1f)),
+        (Kinds.BakeLights, Icons.Lightbulb, "GUI_Frame_EntityExplorer_BakeLights", new(1f, 0.9f, 0.5f, 1f)),
     ];
 
     private static readonly Vector4 FolderColour = new(0.91f, 0.76f, 0.42f, 1f);
@@ -523,6 +524,7 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
         {
             foreach (var cluster in new[] { region.MobyInstances, region.Volumes, region.Cameras, region.ControllerInstances, region.Paths })
                 foreach (var e in cluster.Entities) e.allowRender = true;
+            foreach (var e in region.BakeLights) e.allowRender = true;
             foreach (var zone in region.Zones)
             {
                 foreach (var e in zone.TieInstances.Entities) e.allowRender = true;
@@ -590,6 +592,7 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
             ImGui.SetCursorPosX(x);
             clicked = ImGui.Selectable($"##{entity.ID}_{node.Key}", selected, ImGuiSelectableFlags.AllowDoubleClick | ImGuiSelectableFlags.AllowOverlap);
         }
+        bool rowHovered = ImGui.IsItemHovered();
         if (clicked)
         {
             Click(entity, row);
@@ -616,6 +619,12 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
             ImGui.EndDragDropSource();
         }
         EntityMenu(entity, node, row);
+        // Delete on a row takes the selection out, as in the viewport (the row joins it first).
+        if (rowHovered && !ImGui.GetIO().WantTextInput && ImGui.IsKeyPressed(ImGuiKey.Delete, false))
+        {
+            if (!entity.selected) Click(entity, row);
+            Core.Placement.InstancePlacer.DeleteSelection();
+        }
         ImGui.SameLine(x);
         // A volume or a path shows the colour it is drawn in (its kind's or role's, its layer's, or the single colour).
         if (entity is EntityVolume or EntityPath)
@@ -741,6 +750,8 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
             SetVisible(Entities(_root).Where(e => !e.selected), false);
             SetVisible(selection, true);
         }
+        ImGui.Separator();
+        if (ImGui.MenuItem(LM.Get("GUI_Delete_Menu"), "Del")) Core.Placement.InstancePlacer.DeleteSelection();
         ImGui.EndPopup();
     }
 
@@ -903,6 +914,8 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
             Add(Layer(region.LayerOf(entity), Kinds.Controllers), entity, Kinds.Controllers, terms);
         foreach (var entity in region.Paths.Entities)
             if (Add(Layer(region.LayerOf(entity), Kinds.Paths), entity, Kinds.Paths, terms) is { } node) owned.Add((entity, node));
+        foreach (var light in region.BakeLights)
+            Add(Layer(light.Layer, Kinds.BakeLights), light, Kinds.BakeLights, terms);
 
         // A volume or a path one instance of its layer alone names goes under that instance, when it is listed.
         foreach (var (entity, node) in owned)
@@ -1009,6 +1022,7 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
         foreach (var entity in region.Cameras.Entities) Add(Type(Kinds.Cameras), entity, Kinds.Cameras, terms);
         foreach (var entity in region.ControllerInstances.Entities) Add(Type(Kinds.Controllers), entity, Kinds.Controllers, terms);
         foreach (var entity in region.Paths.Entities) Add(Type(Kinds.Paths), entity, Kinds.Paths, terms);
+        foreach (var light in region.BakeLights) Add(Type(Kinds.BakeLights), light, Kinds.BakeLights, terms);
     }
 
     /// <summary>Each instance's first row, in the order drawn.</summary>
@@ -1105,6 +1119,8 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
                 return [controller.ClassLabel(Core.LunaWindow.Instance.Level?.GameDefinition?.Id)];
             case EntityPath path:
                 return [path.Path.Role];
+            case EntityBakeLight light:
+                return [LM.Get($"GUI_BakeLight_{light.Kind}")];
             default: return [];
         }
     }

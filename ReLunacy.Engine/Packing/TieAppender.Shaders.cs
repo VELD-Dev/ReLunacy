@@ -86,7 +86,7 @@ public static partial class TieAppender
         byte[] bytes = pending.Bytes;
         var secs = IghwRelayout.Sections(bytes);
         var refs = IghwRelayout.Find(secs, 0x5D00) ?? throw new Refusal("the shader has no 0x5D00");
-        if (refs.Size < 0x40 || BinaryPrimitives.ReadUInt64BigEndian(bytes.AsSpan(refs.Offset)) != pending.Tuid)
+        if (refs.Size < 0x30 || BinaryPrimitives.ReadUInt64BigEndian(bytes.AsSpan(refs.Offset)) != pending.Tuid)
             throw new Refusal("the shader's own TUID (0x5D00 +0x00) is not the pending shader's");
         if (pending.Regions.Count == 0) throw new Refusal("the shader has no region to load in");
 

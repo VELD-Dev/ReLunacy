@@ -168,6 +168,7 @@ public class EntityManager : IDisposable
             foreach (var e in region.Cameras.Entities) yield return e;
             foreach (var e in region.ControllerInstances.Entities) yield return e;
             foreach (var e in region.Paths.Entities) yield return e;
+            foreach (var e in region.BakeLights) yield return e;
 
             foreach (var zone in region.Zones)
             {

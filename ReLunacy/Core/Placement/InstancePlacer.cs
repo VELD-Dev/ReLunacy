@@ -88,6 +88,21 @@ public static class InstancePlacer
         return entity;
     }
 
+    /// <summary>A bake light (editor only, kept in the project) at <paramref name="position"/>, in the layer of the selection;
+    /// a spot or directional light points along <paramref name="forward"/>.</summary>
+    public static Entity? CreateBakeLight(BakeLightKind kind, Vector3 position, Vector3 forward)
+    {
+        if (!Available || TargetRegion() is not { } region) return null;
+        int n = region.BakeLights.Count + 1;
+        var light = new EntityBakeLight(kind, $"{kind}Light_{n}") { Layer = SelectionManager.Singleton.SelectedEntity is { } at ? region.LayerOf(at) : null };
+        light.Transform.Translation = position;
+        if (kind != BakeLightKind.Point && forward.LengthSquared() > 1e-6f)
+            light.Transform.Rotation = Quaternion.CreateFromRotationMatrix(Matrix4x4.CreateWorld(Vector3.Zero, Vector3.Normalize(forward),
+                MathF.Abs(Vector3.Normalize(forward).Y) > 0.99f ? Vector3.UnitZ : Vector3.UnitY));
+        Commit(region, light, "GUI_Undo_Create");
+        return light;
+    }
+
     /// <summary>Makes a moon (see <see cref="MoonCreator"/>) as one undo step, selects its Clue and enters moon edit mode on it.
     /// Null, with <paramref name="problem"/>, when it could not be made.</summary>
     public static MoonCreated? CreateMoon(MoonRequest request, out string? problem)
@@ -250,6 +265,9 @@ public static class InstancePlacer
     {
         var selection = SelectionManager.Singleton.Selection.Select(e => e is EntityPathPoint p ? p.Owner : e).Distinct().ToList();
         if (selection.Count == 0) return;
+        // Bake lights are the editor's own: they go at once, as new instances do.
+        var lights = selection.OfType<EntityBakeLight>().ToList();
+        if (lights.Count > 0) { RemoveLights(lights); selection.RemoveAll(e => e is EntityBakeLight); if (selection.Count == 0) return; }
         var retail = selection.Where(e => !e.IsNew).ToList();
         if (retail.Count == 0) { RemoveNew(selection); return; }
         var groups = retail.Where(e => RegionOf(e)?.CanDelete(e) == true).GroupBy(e => RegionOf(e)!).ToList();
@@ -285,6 +303,17 @@ public static class InstancePlacer
                 AfterChange(all);
                 SelectionManager.Singleton.Deselect();
             });
+    }
+
+    /// <summary>Takes bake lights out of their regions, as one undo step.</summary>
+    private static void RemoveLights(IReadOnlyList<EntityBakeLight> lights)
+    {
+        var owners = lights.Select(l => (Light: l, Region: EntityManager.Singleton.Regions.FirstOrDefault(r => r.BakeLights.Contains(l)))).Where(x => x.Region != null).ToList();
+        foreach (var (light, region) in owners) region!.Remove(light);
+        SelectionManager.Singleton.Deselect();
+        UndoManager.Singleton.Push(LM.Get("GUI_Undo_Remove"),
+            () => { foreach (var (light, region) in owners) region!.Add(light); SelectionManager.Singleton.Set([.. lights]); },
+            () => { foreach (var (light, region) in owners) region!.Remove(light); SelectionManager.Singleton.Deselect(); });
     }
 
     /// <summary>Takes the new, unsaved instances among <paramref name="entities"/> out of their regions, as one undo step.

@@ -54,7 +54,19 @@ public sealed partial class GpPriusDocument
             }
         }
         if (Section(0x25005) is { } root && Word(root, 4) != LayerCount) bad.Add("0x25005 layer count stale");
-        if (Section(0x25010) is { } region && Word(region, 0x44) != LayerCount) bad.Add("0x25010 layer count stale");
+        // 0x25010 is one entry per game mode (Resistance 2's multiplayer regions have several, each naming a subset of
+        // the layers in 0x25014); the other games have one naming every layer.
+        if (Section(0x25010) is { } region)
+            for (int e = 0; e + 0x48 <= region.Data.Length; e += 0x48)
+            {
+                int count = (int)Word(region, e + 0x44);
+                if (count > LayerCount) { bad.Add("0x25010 layer count stale"); continue; }
+                if (count == 0) continue;
+                if (PointerAt(region, e + 0x40) is not { } list || list.TargetAt + 2 * count > list.Target.Data.Length)
+                    bad.Add("0x25010 layer list out of range");
+                else if (Enumerable.Range(0, count).Any(i => Half(list.Target, list.TargetAt + 2 * i) >= LayerCount))
+                    bad.Add("0x25010 names a layer that does not exist");
+            }
         foreach (var p in _pointers)
             if (p.At < 0 || p.At + 4 > p.Field.Data.Length || p.TargetAt < 0 || p.TargetAt > p.Target.Data.Length)
                 bad.Add($"pointer {p.Field} 0x{p.At:X} -> {p.Target} 0x{p.TargetAt:X} out of range");

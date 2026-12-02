@@ -105,7 +105,8 @@ public static partial class TieAppender
 
         // 3. Zones.
         var tuidsGone = doomed.Select(d => d.Tuid).ToHashSet();
-        var peakBefore = ClusterPeaks(zones, zonePointers, Masks(lookup, ZoneMasks));
+        bool clusterless = Clusterless(zones, zonePointers);
+        var peakBefore = ClusterPeaks(zones, zonePointers, Masks(lookup, ZoneMasks), clusterless);
         byte[] newLookup = (byte[])lookup.Clone();
         foreach (var group in doomed.GroupBy(d => d.Zone))
         {
@@ -124,7 +125,7 @@ public static partial class TieAppender
         {
             int statsAt = StatsOffset(stats);
             int pool = BinaryPrimitives.ReadInt32BigEndian(stats.AsSpan(statsAt + StatsTieClusters));
-            int peakAfter = ClusterPeaks(zones, zonePointers, Masks(newLookup, ZoneMasks));
+            int peakAfter = ClusterPeaks(zones, zonePointers, Masks(newLookup, ZoneMasks), clusterless);
             if (pool == peakBefore && peakAfter < pool)
             {
                 stats = (byte[])stats.Clone();
@@ -151,14 +152,15 @@ public static partial class TieAppender
         }
     }
 
-    /// <summary>The per-region peak of Tie clusters (the zones a region loads are those whose 0x1DA01 mask has its bit).</summary>
-    private static int ClusterPeaks(byte[] zones, List<(ulong Tuid, int Offset, int Length)> pointers, uint[] masks)
+    /// <summary>The per-region peak of Tie clusters, of placements on a level without clusters (the zones a region loads are those
+    /// whose 0x1DA01 mask has its bit).</summary>
+    private static int ClusterPeaks(byte[] zones, List<(ulong Tuid, int Offset, int Length)> pointers, uint[] masks, bool clusterless)
     {
         var perRegion = new int[32];
         for (int z = 0; z < pointers.Count; z++)
         {
             var (_, o, l) = pointers[z];
-            int count = IghwRelayout.Find(IghwRelayout.Sections(zones.AsSpan(o, l)), Clusters)?.Count ?? 0;
+            int count = PoolCount(IghwRelayout.Sections(zones.AsSpan(o, l)), clusterless);
             uint mask = z < masks.Length ? masks[z] : 1u;
             for (int b = 0; b < 32; b++) if ((mask >> b & 1) != 0) perRegion[b] += count;
         }
@@ -171,9 +173,10 @@ public static partial class TieAppender
         var secs = IghwRelayout.Sections(blob);
         var placements = IghwRelayout.Find(secs, Placements)!;
         var names = IghwRelayout.Find(secs, Names)!;
-        var clusters = IghwRelayout.Find(secs, Clusters) ?? throw new Refusal("the zone has no Tie clusters");
+        // Resistance 2 has no clusters (Clusterless).
+        var clusters = IghwRelayout.Find(secs, Clusters);
         var strings = IghwRelayout.Find(secs, Strings) ?? throw new Refusal("the zone has no string pool");
-        if (placements.LengthWord != 0x80 || names.LengthWord != 0x10 || clusters.LengthWord != 0x20)
+        if (placements.LengthWord != 0x80 || names.LengthWord != 0x10 || (clusters != null && clusters.LengthWord != 0x20))
             throw new Refusal("the zone's Tie tables are not laid out as expected");
         int n = placements.Count;
         int[] before = new int[n + 1];
@@ -185,10 +188,10 @@ public static partial class TieAppender
 
         // Clusters: the ranges close up; one with nothing left goes.
         var newClusters = new List<byte[]>();
-        int next = 0;
-        for (int c = 0; c < clusters.Count; c++)
+        int next = clusters == null ? n : 0;
+        for (int c = 0; c < (clusters?.Count ?? 0); c++)
         {
-            byte[] record = blob.AsSpan(clusters.Offset + 0x20 * c, 0x20).ToArray();
+            byte[] record = blob.AsSpan(clusters!.Offset + 0x20 * c, 0x20).ToArray();
             int first = BinaryPrimitives.ReadInt32BigEndian(record.AsSpan(0x10));
             int count = BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(0x1C));
             if (first != next || BinaryPrimitives.ReadInt32BigEndian(record.AsSpan(0x14)) != first)
@@ -259,9 +262,9 @@ public static partial class TieAppender
         {
             [Placements] = newPlacements,
             [Names] = newNames,
-            [Clusters] = Concat([], [.. newClusters]),
             [Strings] = [.. newStrings],
         };
+        if (clusters != null) payloads[Clusters] = Concat([], [.. newClusters]);
         var maps = new Dictionary<uint, Func<int, int?>>
         {
             [Placements] = o => MapRows(o, 0x80, new SectionRows(n - gone.Count)),

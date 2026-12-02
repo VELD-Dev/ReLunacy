@@ -93,6 +93,20 @@ public struct LightData
     public Vector4 NewEngineAtmosphereDirection;
     public Vector4 NewEngineAtmospherePhase;
     public NewEngineFogTable NewEngineInscatterTable;
+
+    // The editor's bake lights, previewed on the Ties a lightmap bake would take (VulkanRenderer.BakeLights.cs): x = count;
+    // four vec4 per light.
+    public Vector4 BakeLightInfo;
+    public BakeLightTable BakeLights;
+}
+
+/// <summary>The bake lights in <see cref="LightData"/>: per light (position, kind), (colour x intensity, radius),
+/// (direction, falloff), (cos inner, cos outer, 0, 0).</summary>
+[System.Runtime.CompilerServices.InlineArray(4 * BakeLightTable.Lights)]
+public struct BakeLightTable
+{
+    public const int Lights = 32;
+    private Vector4 _value;
 }
 
 /// <summary>The 512 words of the new-engine fog table, inline in <see cref="LightData"/>.</summary>

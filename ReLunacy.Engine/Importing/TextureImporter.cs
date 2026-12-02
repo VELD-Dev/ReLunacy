@@ -156,7 +156,7 @@ public static class TextureImporter
     }
 
     /// <summary>RGBA8 to the swizzled A8R8G8B8 the loader reads: element i of the stream is pixel MortonSwizzle(i), bytes A, R, G, B.</summary>
-    private static byte[] SwizzleArgb(byte[] rgba, int w, int h)
+    internal static byte[] SwizzleArgb(byte[] rgba, int w, int h)
     {
         var output = new byte[w * h * 4];
         for (int i = 0; i < w * h; i++)

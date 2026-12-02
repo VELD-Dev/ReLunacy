@@ -74,7 +74,53 @@ public static class GameplayGroupReader
         }
 
         public string NameOf((int Kind, int Index) r) => Instances[r.Kind][r.Index].Name;
+
+        /// <summary>An instance's handle in A Crack in Time's form, or null when it does not fit one.</summary>
+        public uint? Handle((int Kind, int Index) r)
+        {
+            ushort layer = Instances[r.Kind][r.Index].Layer;
+            int place = ByLayer[r.Kind][layer].IndexOf(r.Index);
+            return layer > 0x3FF || place is < 0 or > 0xFFF ? null : (uint)(((r.Kind << 10) | layer) << 16) | 0xF000u | (uint)place;
+        }
+
+        /// <summary>The (TUID, kind) a pool entry needs to name the instance a handle names; null when it names none, or one
+        /// whose TUID another instance of its kind shares (a TUID could not tell them apart).</summary>
+        public (ulong Tuid, uint Kind)? Target(uint handle)
+        {
+            var (kind, index) = Inline((ushort)(handle >> 16), (ushort)handle);
+            if (kind < 0) return null;
+            ulong tuid = Instances[kind][index].Tuid;
+            return Instances[kind].Count(m => m.Tuid == tuid) == 1 ? (tuid, (uint)kind) : null;
+        }
     }
+
+    /// <summary>
+    /// A region's settings blocks as the editor holds them, for a writer to compare with and write back: the class struct,
+    /// with every pooled reference (All 4 One, Into the Nexus) as the handle word A Crack in Time's form would hold, and
+    /// what a handle word names.
+    /// </summary>
+    public sealed class SettingsForm
+    {
+        private readonly IGFile _prius;
+        private readonly Index _index;
+
+        internal SettingsForm(IGFile prius)
+        {
+            _prius = prius;
+            _index = BuildIndex(prius);
+        }
+
+        /// <summary>Whether the region's references are pool entries (All 4 One, Into the Nexus).</summary>
+        public bool Pooled => _index.Pooled;
+
+        /// <summary>The class struct of the block at <paramref name="offset"/> as the editor holds it.</summary>
+        public byte[] Struct(uint offset, uint size) => ReadSettingsBlock(_prius, _index, offset, size).Struct;
+
+        /// <summary>The (TUID, kind) of the instance a handle word names, or null.</summary>
+        public (ulong Tuid, uint Kind)? Target(uint handle) => _index.Target(handle);
+    }
+
+    public static SettingsForm FormOf(IGFile prius) => new(prius);
 
     public static void Annotate(IGFile prius, IReadOnlyList<Volume> volumes, IReadOnlyList<ushort> volumeGroups, Games.GameId? game = null)
     {
@@ -170,7 +216,7 @@ public static class GameplayGroupReader
         try
         {
             var index = BuildIndex(prius);
-            return new GameplayReferences(!index.Pooled,
+            return new GameplayReferences(true, index.Pooled,
                 Kinds.Select((k, i) => (k.Kind, (IReadOnlyList<(string Name, ushort Layer)>)index.Instances[i].Select(m => (m.Name, m.Layer)).ToList())).ToList());
         }
         catch (Exception ex)
@@ -272,13 +318,21 @@ public static class GameplayGroupReader
                 }
                 ReadLists(span, sections, structSection, extra, index, references);
             }
-            else for (int w = 4; w + 4 <= body.Length; w += 4)
+            else
             {
-                uint value = BinaryPrimitives.ReadUInt32BigEndian(body.AsSpan(w));
-                if (pool.Length == 0 || value < pool.Offset || value >= pool.Offset + pool.Length
-                    || (value - pool.Offset) % 0x10 != 0 || value + 0x0C > block.Length) continue;
-                var target = index.Pooled16(span[(int)value..]);
-                if (target.Kind >= 0) references.Add(new ClueReference(w, Kinds[target.Kind].Kind, index.NameOf(target), target.Index));
+                // A field naming a pool entry is shown as the handle word of what the entry names: the editor reads and
+                // writes references in that one form, and a save writes the entry (GpPriusDocument.WritePooledStruct).
+                var fixups = Packing.GpPriusDocument.InnerFixups(span);
+                for (int w = 4; w + 4 <= body.Length; w += 4)
+                {
+                    uint value = BinaryPrimitives.ReadUInt32BigEndian(body.AsSpan(w));
+                    if (value < pool.Offset || value >= pool.Offset + pool.Length || (value - pool.Offset) % 0x10 != 0
+                        || value + 0x0C > block.Length || !fixups.Contains((int)structSection.Offset + w)) continue;
+                    var target = index.Pooled16(span[(int)value..]);
+                    if (target.Kind < 0) continue;
+                    references.Add(new ClueReference(w, Kinds[target.Kind].Kind, index.NameOf(target), target.Index));
+                    if (index.Handle(target) is { } handle) BinaryPrimitives.WriteUInt32BigEndian(body.AsSpan(w), handle);
+                }
             }
             return (body, references);
         }

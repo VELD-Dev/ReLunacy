@@ -18,6 +18,8 @@ public partial class EntityRegion : IDisposable
     public IReadOnlyList<Assets.LevelElements.GameplayController> Controllers => _controllers;
     private readonly List<Assets.LevelElements.GameplayController> _controllers;
     public readonly List<EntityZone> Zones = [];
+    /// <summary>The editor's bake lights in the region: kept in the project, never in the files (see <see cref="EntityBakeLight"/>).</summary>
+    public readonly List<EntityBakeLight> BakeLights = [];
 
     public int ZonesCount => Zones.Count;
     public int TiesCount => Zones.Sum(z => z.TieCount);
@@ -190,6 +192,7 @@ public partial class EntityRegion : IDisposable
         EntityVolume volume => volume.BaseVolume.Layer,
         EntityController controller => controller.Controller.Layer,
         EntityPath path => path.Path.Layer,
+        EntityBakeLight light => light.Layer,
         _ => null,
     };
 

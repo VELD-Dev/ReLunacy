@@ -180,3 +180,65 @@ jobs:
           echo "Deleting $name"
           gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$id"
         done
+
+  notify:
+    name: Announce on Discord
+    needs: build
+    # Also after a failed platform: the buttons are only for the files that were published.
+    if: ${{ !cancelled() }}
+
+    permissions:
+      contents: read
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Post to the Discord webhook
+      env:
+        GH_TOKEN: ${{ github.token }}
+        # Repository secret holding the channel's webhook URL; nothing is posted while it is unset.
+        WEBHOOK: ${{ secrets.DISCORD_NIGHTLY_WEBHOOK }}
+        SENDER: ${{ github.event.sender.login }}
+        SENDER_AVATAR: ${{ github.event.sender.avatar_url }}
+        COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+      run: |
+        if [ -z "$WEBHOOK" ]; then
+          echo "DISCORD_NIGHTLY_WEBHOOK is not set; skipping."
+          exit 0
+        fi
+
+        # This run's files: ReLunacy-nightly-{date}.{commit}.{rid}.{ext}, the commit being this run's short hash.
+        assets=$(gh api "repos/${{ github.repository }}/releases/tags/nightly" --jq \
+          "[.assets[] | select(.name | contains(\".${GITHUB_SHA:0:7}\"))] | sort_by(.created_at) | reverse")
+        short=$(jq -r 'first.name // "" | capture("\\.(?<c>[0-9a-f]+)\\.(win|linux)-").c // empty' <<< "$assets")
+        [ -n "$short" ] || short=${GITHUB_SHA:0:7}
+
+        payload=$(jq -n \
+          --argjson assets "$assets" \
+          --arg short "$short" \
+          --arg sender "$SENDER" \
+          --arg avatar "$SENDER_AVATAR" \
+          --arg message "$COMMIT_MESSAGE" \
+          --arg commit "${{ github.server_url }}/${{ github.repository }}/commit/$GITHUB_SHA" \
+          --arg release "${{ github.server_url }}/${{ github.repository }}/releases/tag/nightly" \
+          '
+          def url(rid): ($assets | map(select(.name | contains("." + rid + "."))) | first | .browser_download_url) // null;
+          def button(text; rid): if url(rid) then {type: 2, style: 5, label: text, url: url(rid)} else empty end;
+          [button("Windows"; "win-x64"), button("Windows (ARM)"; "win-arm64"),
+           button("Linux"; "linux-x64"), button("Linux (ARM)"; "linux-arm64")] as $buttons
+          | {
+              username: "GitHub",
+              avatar_url: "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png",
+              embeds: [{
+                title: ("Nightly Build " + $short),
+                url: $release,
+                color: 5793266,
+                author: {name: $sender, icon_url: $avatar, url: ("https://github.com/" + $sender)},
+                description: ("[`" + $short + "`](" + $commit + ") " + ($message | split("\n") | first)),
+                timestamp: (now | todate)
+              }],
+              components: (if ($buttons | length) > 0 then [{type: 1, components: $buttons}] else [] end)
+            }')
+
+        # with_components lets a channel webhook (not owned by an app) send link buttons.
+        curl -fsS -H "Content-Type: application/json" -d "$payload" "${WEBHOOK}?with_components=true"

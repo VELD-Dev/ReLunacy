@@ -141,7 +141,7 @@ public sealed class OldGameplayReader
             Paths = ReadPaths(),
             Controllers = [],
             Pods = [],
-            References = new GameplayReferences(false, [.. Kinds.Select(k => (k.Kind,
+            References = new GameplayReferences(false, false, [.. Kinds.Select(k => (k.Kind,
                 (IReadOnlyList<(string Name, ushort Layer)>)Enumerable.Range(0, Count(k.Section)).Select(i => (NameOf(k.Family, i), (ushort)0)).ToList()))]),
         };
         try { ReadControllers(data); }

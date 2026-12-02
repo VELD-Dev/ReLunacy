@@ -48,11 +48,15 @@ public sealed class TieAppendResult
 ///     (assetstats 0x9800 +0x30, the pool being that rounded up to 16) has a free slot; otherwise the last cluster
 ///     grows by one and its sphere encloses the new one. The pool is never outgrown: a full pool would make the
 ///     game write the cluster over slot 0.
+///     Resistance 2 has no clusters in any zone: its zone loader (EBOOT 0x616F74) takes 0x7240 as it is and makes a runtime
+///     Tie of every row from a pool (0x676E38, 0x80 per Tie, full = the Tie is dropped) whose size is assetstats +0x30, there
+///     the per-region peak of Tie placements (equal on 8 of 8 levels checked). A new placement raises it when needed.
 ///   - Lighting: the copy shares its source's prelight block (+0x54) when the source is in the same zone. A source in
 ///     another zone has its block copied into the end of this zone's lighting.dat slice (later slices move); a
 ///     block's length is taken up to the next block of that slice, which is never short. A baked source in the same
 ///     zone shares its lightmap pair (+0x5A); a baked source elsewhere is turned into an unbaked placement with no
-///     prelight (+0x54 0xFFFFFFFF, +0x5A 0xFFFF, +0x64 / +0x66 0), as retail ships some.
+///     prelight (+0x54 0xFFFFFFFF, +0x5A 0xFFFF, +0x64 / +0x66 0), as retail ships some. Resistance 2 keeps two floats there
+///     instead (+0x60 / +0x64, 2.0 on every unbaked retail placement), which an unbaked copy gets.
 ///   - assetlookup 0x1DA00 / 0x1DB00: lengths and later offsets.
 ///   - Collision, when the class has collision in the region: the source placement's collision instances (matched
 ///     by matrix) copied with the new matrix, box and sphere, one new BVH leaf, boxes grown up the tree, header
@@ -189,30 +193,35 @@ public static partial class TieAppender
         var clusters = IghwRelayout.Find(secs, Clusters);
         var strings = IghwRelayout.Find(secs, Strings);
         var cubes = IghwRelayout.Find(secs, Cubes);
-        if (classes == null || placements == null || names == null || clusters == null || strings == null)
-            throw new Refusal("the zone has no Tie tables (0x7200 / 0x7240 / 0x72C0 / 0x72D0 / 0x11300); pick a zone that has Ties");
-        if (placements.LengthWord != 0x80 || names.LengthWord != 0x10 || clusters.LengthWord != 0x20 || classes.LengthWord != 8
+        bool clusterless = Clusterless(zones, zonePointers);
+        if (classes == null || placements == null || names == null || strings == null || (clusters == null && !clusterless))
+            throw new Refusal(clusterless ? "the zone has no Tie tables (0x7200 / 0x7240 / 0x72C0 / 0x11300); pick a zone that has Ties"
+                : "the zone has no Tie tables (0x7200 / 0x7240 / 0x72C0 / 0x72D0 / 0x11300); pick a zone that has Ties");
+        if (placements.LengthWord != 0x80 || names.LengthWord != 0x10 || (clusters != null && clusters.LengthWord != 0x20) || classes.LengthWord != 8
             || placements.Count != names.Count)
             throw new Refusal("the zone's Tie tables are not laid out as expected");
         int n = placements.Count;
 
         // The clusters must partition the placements in order: the new one goes at the end of the last.
-        int next = 0;
-        for (int c = 0; c < clusters.Count; c++)
+        if (clusters != null)
         {
-            int r = clusters.Offset + 0x20 * c;
-            int first = BinaryPrimitives.ReadInt32BigEndian(blob.AsSpan(r + 0x10));
-            if (first != next || BinaryPrimitives.ReadInt32BigEndian(blob.AsSpan(r + 0x14)) != first)
-                throw new Refusal("the zone's Tie clusters do not partition its placements");
-            next = first + BinaryPrimitives.ReadUInt16BigEndian(blob.AsSpan(r + 0x1C));
+            int next = 0;
+            for (int c = 0; c < clusters.Count; c++)
+            {
+                int r = clusters.Offset + 0x20 * c;
+                int first = BinaryPrimitives.ReadInt32BigEndian(blob.AsSpan(r + 0x10));
+                if (first != next || BinaryPrimitives.ReadInt32BigEndian(blob.AsSpan(r + 0x14)) != first)
+                    throw new Refusal("the zone's Tie clusters do not partition its placements");
+                next = first + BinaryPrimitives.ReadUInt16BigEndian(blob.AsSpan(r + 0x1C));
+            }
+            if (next != n || (n > 0 && clusters.Count == 0)) throw new Refusal("the zone's Tie clusters do not cover its placements");
         }
-        if (next != n || (n > 0 && clusters.Count == 0)) throw new Refusal("the zone's Tie clusters do not cover its placements");
 
         // Every placement of the class in the level, and the TUIDs in use.
         var sources = new List<Source>();
         var tuids = new HashSet<ulong>();
-        // assetstats +0x30 is the per-region peak of Tie clusters: a region's count is that of the zones its bit is set
-        // for in 0x1DA01 (one region: every zone).
+        // assetstats +0x30 is the per-region peak of Tie clusters (of placements on Resistance 2): a region's count is that of
+        // the zones its bit is set for in 0x1DA01 (one region: every zone).
         var regionClusters = new int[32];
         for (int z = 0; z < zonePointers.Count; z++)
         {
@@ -222,7 +231,7 @@ public static partial class TieAppender
             var zc = IghwRelayout.Find(zs, ClassTable);
             var zp = IghwRelayout.Find(zs, Placements);
             var zn = IghwRelayout.Find(zs, Names);
-            int zoneClusters = IghwRelayout.Find(zs, Clusters)?.Count ?? 0;
+            int zoneClusters = PoolCount(zs, clusterless);
             uint mask = z < zoneMasks.Length ? zoneMasks[z] : 1u;
             for (int b = 0; b < 32; b++) if ((mask >> b & 1) != 0) regionClusters[b] += zoneClusters;
             if (zn != null)
@@ -330,7 +339,7 @@ public static partial class TieAppender
         }
         else if (imported != null)
         {
-            lighting = ImportedLighting(level, lightingPointers, slice, src, srcBlob, record, imported, out newSlice);
+            lighting = ImportedLighting(level, lightingPointers, slice, src, srcBlob, record, imported, clusterless, out newSlice);
             if (litImport)
                 problems.Add($"Tie {request.Name}: no lightmap pair could be written ({(canBake ? "the level has no baked placement to copy" : "the zone has no lightmap tables")}); its lightmapped primitives are unlit");
         }
@@ -344,9 +353,7 @@ public static partial class TieAppender
         else if (src.Baked || src.Prelight == none || slice < 0)
         {
             BinaryPrimitives.WriteUInt32BigEndian(record.AsSpan(0x54), none);
-            BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(0x5A), 0xFFFF);
-            BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(0x64), 0);
-            BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(0x66), 0);
+            ClearBakedLight(record, src.Baked, clusterless);
             lighting = slice < 0 ? "no prelight (the zone has no lighting slice)"
                 : src.Baked ? "no prelight (the source is baked and its lightmaps could not be copied)"
                 : "no prelight (the class has no unbaked placement with prelight to copy)";
@@ -379,35 +386,43 @@ public static partial class TieAppender
         byte[] stats = level.Get("assetstats.dat") ?? throw new Refusal("assetstats.dat not found");
         int statsAt = StatsOffset(stats);
         int pool = BinaryPrimitives.ReadInt32BigEndian(stats.AsSpan(statsAt + StatsTieClusters));
-        int last = clusters.Offset + 0x20 * (clusters.Count - 1);
         var sphere = new Vector4(centre, radius);
-        bool insideLast = clusters.Count > 0 && Contains(ReadSphere(blob, last), sphere);
         uint targetMask = zi < zoneMasks.Length ? zoneMasks[zi] : 1u;
         int peak = regionClusters.Max();
         int peakWith = Enumerable.Range(0, 32).Max(b => regionClusters[b] + (int)(targetMask >> b & 1));
-        bool room = pool == peak && peakWith <= IghwRelayout.Align(pool, 16);
-        bool newCluster = clusters.Count == 0 || (!insideLast && room);
-        if (clusters.Count == 0 && !room) throw new Refusal("the level's Tie cluster pool is full");
-        byte[] clusterBytes = blob.AsSpan(clusters.Offset, clusters.Size).ToArray();
-        if (newCluster)
-        {
-            var cluster = new byte[0x20];
-            WriteSphere(cluster, 0, sphere);
-            BinaryPrimitives.WriteInt32BigEndian(cluster.AsSpan(0x10), n);
-            BinaryPrimitives.WriteInt32BigEndian(cluster.AsSpan(0x14), n);
-            BinaryPrimitives.WriteUInt16BigEndian(cluster.AsSpan(0x1C), 1);
-            payloads[Clusters] = Concat(clusterBytes, cluster);
-        }
+        bool raisePool;
+        if (clusters == null)
+            // The runtime Tie pool is sized from the peak: it grows with it.
+            raisePool = peakWith > pool;
         else
         {
-            int l = 0x20 * (clusters.Count - 1);
-            int count = BinaryPrimitives.ReadUInt16BigEndian(clusterBytes.AsSpan(l + 0x1C));
-            if (count >= 0xFFFF) throw new Refusal("the zone's last Tie cluster is full");
-            BinaryPrimitives.WriteUInt16BigEndian(clusterBytes.AsSpan(l + 0x1C), (ushort)(count + 1));
-            if (!insideLast) WriteSphere(clusterBytes, l, Enclose(ReadSphere(blob, last), sphere));
-            payloads[Clusters] = clusterBytes;
-            if (!insideLast && !room)
-                problems.Add($"Tie {request.Name}: the level's Tie cluster pool is full ({peak} of {IghwRelayout.Align(pool, 16)}), so the zone's last cluster was grown to hold it");
+            int last = clusters.Offset + 0x20 * (clusters.Count - 1);
+            bool insideLast = clusters.Count > 0 && Contains(ReadSphere(blob, last), sphere);
+            bool room = pool == peak && peakWith <= IghwRelayout.Align(pool, 16);
+            bool newCluster = clusters.Count == 0 || (!insideLast && room);
+            if (clusters.Count == 0 && !room) throw new Refusal("the level's Tie cluster pool is full");
+            byte[] clusterBytes = blob.AsSpan(clusters.Offset, clusters.Size).ToArray();
+            if (newCluster)
+            {
+                var cluster = new byte[0x20];
+                WriteSphere(cluster, 0, sphere);
+                BinaryPrimitives.WriteInt32BigEndian(cluster.AsSpan(0x10), n);
+                BinaryPrimitives.WriteInt32BigEndian(cluster.AsSpan(0x14), n);
+                BinaryPrimitives.WriteUInt16BigEndian(cluster.AsSpan(0x1C), 1);
+                payloads[Clusters] = Concat(clusterBytes, cluster);
+            }
+            else
+            {
+                int l = 0x20 * (clusters.Count - 1);
+                int count = BinaryPrimitives.ReadUInt16BigEndian(clusterBytes.AsSpan(l + 0x1C));
+                if (count >= 0xFFFF) throw new Refusal("the zone's last Tie cluster is full");
+                BinaryPrimitives.WriteUInt16BigEndian(clusterBytes.AsSpan(l + 0x1C), (ushort)(count + 1));
+                if (!insideLast) WriteSphere(clusterBytes, l, Enclose(ReadSphere(blob, last), sphere));
+                payloads[Clusters] = clusterBytes;
+                if (!insideLast && !room)
+                    problems.Add($"Tie {request.Name}: the level's Tie cluster pool is full ({peak} of {IghwRelayout.Align(pool, 16)}), so the zone's last cluster was grown to hold it");
+            }
+            raisePool = newCluster;
         }
 
         byte[] newBlob = IghwRelayout.Relayout(blob, payloads,
@@ -423,7 +438,7 @@ public static partial class TieAppender
             Rewrite(lookup, LightingPointers, lightingPointers);
         }
         level.Set("assetlookup.dat", lookup);
-        if (newCluster)
+        if (raisePool)
         {
             stats = (byte[])stats.Clone();
             BinaryPrimitives.WriteInt32BigEndian(stats.AsSpan(statsAt + StatsTieClusters), peakWith);
@@ -437,6 +452,31 @@ public static partial class TieAppender
         if (lighting.Contains("untested") || lighting.StartsWith("no prelight ("))
             problems.Add($"Tie {request.Name}: {lighting}");
         return (n, tuid, recipe, $"{src.Name} in zone {src.ZoneTuid:X16}, {lighting}", collision);
+    }
+
+    /// <summary>No zone of the level has Tie clusters (0x72D0): Resistance 2, whose runtime walks 0x7240 itself.</summary>
+    private static bool Clusterless(byte[] zones, List<(ulong Tuid, int Offset, int Length)> pointers) =>
+        !pointers.Any(p => IghwRelayout.Find(IghwRelayout.Sections(zones.AsSpan(p.Offset, p.Length)), Clusters) != null);
+
+    /// <summary>What a zone adds to assetstats +0x30: its clusters, or its placements on a level without clusters.</summary>
+    private static int PoolCount(List<IghwRelayout.Section> zone, bool clusterless) =>
+        IghwRelayout.Find(zone, clusterless ? Placements : Clusters)?.Count ?? 0;
+
+    /// <summary>An unbaked copy of a placement: no lightmap pair (+0x5A), and the baked-light words as an unbaked retail placement
+    /// has them (+0x64 / +0x66 zero; Resistance 2's two floats 2.0 when the source was baked, else kept).</summary>
+    private static void ClearBakedLight(byte[] record, bool wasBaked, bool resistance2)
+    {
+        BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(0x5A), 0xFFFF);
+        if (!resistance2)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(0x64), 0);
+            BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(0x66), 0);
+        }
+        else if (wasBaked)
+        {
+            BinaryPrimitives.WriteSingleBigEndian(record.AsSpan(0x60), 2f);
+            BinaryPrimitives.WriteSingleBigEndian(record.AsSpan(0x64), 2f);
+        }
     }
 
     /// <summary>
@@ -623,6 +663,7 @@ public static partial class TieAppender
     /// matches it. The extra object's index (the total) moves up by one. In the 0x8300 grid the sets get one more bit, the
     /// new placement's, clear in every set (never hidden: what hides it is baked on request, <see cref="OcclusionBake"/>,
     /// and applied by <see cref="ApplyOcclusion"/> later in the save), and every cell's far distances grow to reach its sphere.
+    /// Resistance 2 (shared bits): no record (never hidden until baked); only the far distances grow.
     /// </summary>
     private static void AppendPlanetEntry(Level level, TieAppendRequest request, ulong tuid, byte[] sphere, List<Source> sources, Source src,
         List<string> problems)
@@ -637,6 +678,15 @@ public static partial class TieAppender
             return;
         }
         var (objects, grid) = occlusion.Value;
+        var reach = new Vector4(F(sphere, 0), F(sphere, 4), F(sphere, 8), F(sphere, 12));
+        if (grid.Shared)
+        {
+            byte[] grown = PlanetOcclusion.Write(file, objects, PlanetOcclusion.GrowFar(grid, [new PlanetOcclusion.Placed(0, reach)]));
+            level.Set(fileName, grown);
+            UpdateCollisionSize(level, file.Length, grown.Length, fileName);
+            problems.Add($"Tie {request.Name}: never hidden unless baked (planet occlusion), untested in game");
+            return;
+        }
         int total = objects.Total;
         if (objects.Bits + 1 > PlanetOcclusion.NoIndex) throw new Refusal($"{fileName}: the occlusion table is full");
 
@@ -663,7 +713,6 @@ public static partial class TieAppender
         table.Insert(at, record);
         objects.Total = total + 1;
 
-        var reach = new Vector4(F(sphere, 0), F(sphere, 4), F(sphere, 8), F(sphere, 12));
         byte[] newGrid = PlanetOcclusion.Rewrite(grid, objects.Bits, k => k < total ? k : k + 1, [new PlanetOcclusion.Placed(total, reach)]);
         byte[] newFile = PlanetOcclusion.Write(file, objects, newGrid);
         level.Set(fileName, newFile);
