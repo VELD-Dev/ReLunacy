@@ -57,17 +57,17 @@ Sorry for this message, please proceed to the rest of the readme :)
 
 <h2 id="compatibility">✅ Compatibility</h2>
 
-| Game                                  | Engine Version | Lighting | Textures | Shaders/Materials | Mobys | Ties | UFrags | Shrubs | Foliages | Particles | Volumes & Paths | Instance variables | Script editing |
-|---------------------------------------|:--------------:|:--------:|:--------:|:-----------------:|:-----:|:----:|:------:|:------:|:--------:|:---------:|:---------------:|:------------------:|----------------|
-| Resistance: Fall Of Man               |      Old+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ❌   |    🚧    |    🚧     |       ✅        |         ✅         |       ✅       |
-| Ratchet & Clank: Tools of Destruction |      Old       |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ❌   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |
-| Ratchet & Clank: Quest for Booty      |      Old       |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ❌   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |
-| Resistance 2                          |      New       |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |
-| Ratchet & Clank: A Crack In Time      |      New       |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |
-| Ratchet & Clank: All 4 One            |      New+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |
-| Resistance 3                          |      New+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ?    |    ?     |     ?     |       ✅        |         ?          |       ✅       |
-| Ratchet & Clank: Full Frontal Assault |      New+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |
-| Ratchet & Clank: Into the Nexus       |      New+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |
+| Game                                  | Engine Version | Lighting | Textures | Shaders/Materials | Mobys | Ties | UFrags | Shrubs | Foliages | Particles | Volumes & Paths | Instance variables | Script editing | Level editing & saving |
+|---------------------------------------|:--------------:|:--------:|:--------:|:-----------------:|:-----:|:----:|:------:|:------:|:--------:|:---------:|:---------------:|:------------------:|:--------------:|:----------------------:|
+| Resistance: Fall Of Man               |      Old+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ❌   |    🚧    |    🚧     |       ✅        |         ✅         |       ✅       |           ❌           |
+| Ratchet & Clank: Tools of Destruction |      Old       |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ❌   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |           🚧           |
+| Ratchet & Clank: Quest for Booty      |      Old       |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ❌   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |           🚧           |
+| Resistance 2                          |      New       |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |           ✅           |
+| Ratchet & Clank: A Crack In Time      |      New       |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |           ✅           |
+| Ratchet & Clank: All 4 One            |      New+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |           ✅           |
+| Resistance 3                          |      New+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ?    |    ?     |     ?     |       ✅        |         ?          |       ✅       |           ?            |
+| Ratchet & Clank: Full Frontal Assault |      New+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |           ✅           |
+| Ratchet & Clank: Into the Nexus       |      New+      |    ✅    |    ✅    |        ✅         |  ✅   |  ✅  |   ✅   |   ✅   |    ✅    |    ✅     |       ✅        |         ✅         |       ✅       |           ✅           |
 
 Notes:
 - For Resistance: Fall of Man, open the game's `USRDIR` in Game Browser. It can discover levels in the digital release's `game.psarc` and in extracted `packed/levels` folders.
@@ -92,7 +92,7 @@ ReLunacy is still in early development, but it already comes with a solid set of
 - **Editing**
   - Translate/Rotate/Scale gizmo (world or local space, with configurable snapping) for placed Mobys, Ties and Volumes.
   - Direct numeric Position/Rotation/Scale editing from the Property Inspector.
-  - This is placement editing for the current session/export, not a level format writer yet. There's no "Save Level" that writes changes back into the game's own files.
+  - Level editing and saving on Resistance 2, A Crack in Time, Full Frontal Assault, All 4 One and Into the Nexus: `File > Save` keeps your edits in a project, `File > Install to Game` writes them into the game, with a dated backup of every file it replaces.
 - **Export**
   - Export individual Mobys/Ties, or a whole level, to **glTF** (`.glb` or `.gltf`+`.glb`+textures), whole-level export uses true mesh instancing (each unique asset's geometry is stored once, referenced by every placed instance reducing file size) and includes skeletons/skinning for animated Mobys, as well as pre-configured materials for exportation.
   - Export individual Mobys/Ties to **Wavefront OBJ** (`.obj`) (with materials and textures; no skeleton support).

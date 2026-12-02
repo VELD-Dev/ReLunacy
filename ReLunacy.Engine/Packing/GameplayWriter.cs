@@ -217,11 +217,25 @@ public static partial class GameplayWriter
                 // Renamed layers first: everything below finds layers by the names the editor holds.
                 var layerChanges = new List<string>();
                 var layerProblems = new List<string>();
+                var gameplayBefore = gameplayNow;
+                byte[]? metadataBefore = plan.Entries.GetValueOrDefault($"{region.RegionName}/metadata.dat");
                 original = RenameLayers(files, region, original, plan, ref gameplayNow, layerChanges, layerProblems);
                 var structure = GameplayStructure.Apply(original, files.ReadOriginal($"{region.RegionName}/region.dat"), region,
                     plan.Entries.TryGetValue($"{region.RegionName}/metadata.dat", out var renamedMeta) ? renamedMeta : files.ReadOriginal($"{region.RegionName}/metadata.dat"), gameplayNow ?? files.ReadOriginal("gameplay.dat"));
                 if (structure?.Metadata is { } metadata) plan.Entries[$"{region.RegionName}/metadata.dat"] = metadata;
                 if (structure?.Gameplay is { } gameplayLayers) gameplayNow = gameplayLayers;
+                // The editor's settings already hold the references as the structural edits number them (a deletion
+                // moves the instances behind it up): written over the unchanged file they would name other instances.
+                if (structure is { Applied: false, Problems.Count: > 0 })
+                {
+                    plan.Problems.AddRange(structure.Problems.Select(p => $"{region.RegionName}: {p}"));
+                    plan.Problems.Add($"{region.RegionName}: nothing saved for this region, its structural edits could not be written");
+                    // The layer renames go too: gameplay.dat and metadata.dat as they were before this region.
+                    gameplayNow = gameplayBefore;
+                    if (metadataBefore != null) plan.Entries[$"{region.RegionName}/metadata.dat"] = metadataBefore;
+                    else plan.Entries.Remove($"{region.RegionName}/metadata.dat");
+                    continue;
+                }
                 byte[] basis = structure?.Bytes ?? original;
                 // Deleted instances the structural pass did not take out are still in the file: the patch counts their records.
                 IReadOnlyCollection<Entity>? undeleted = region.Deleted.Count == 0 ? null : structure?.Applied == true ? structure.NotDeleted : region.Deleted;
@@ -736,7 +750,10 @@ public static partial class GameplayWriter
         if (Quaternion.Dot(q, held) < 0f) q = -q;
         if (MathF.Max(MathF.Max(MathF.Abs(q.X - held.X), MathF.Abs(q.Y - held.Y)), MathF.Max(MathF.Abs(q.Z - held.Z), MathF.Abs(q.W - held.W))) < 1e-6f)
             return false;
+        // Near a quarter turn of pitch the angles do not come back to the rotation to 1e-6, so a file that already holds
+        // the angles this would write is not rewritten (every later save would otherwise rewrite it).
         var euler = ToEuler(value);
+        if (Close(euler.X, Float(file, at)) && Close(euler.Y, Float(file, at + 4)) && Close(euler.Z, Float(file, at + 8))) return false;
         Put(file, at, euler.X); Put(file, at + 4, euler.Y); Put(file, at + 8, euler.Z);
         return true;
     }
@@ -750,7 +767,8 @@ public static partial class GameplayWriter
     public static Vector3 ToEuler(Quaternion q)
     {
         var m = Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(q));
-        float y = MathF.Asin(Math.Clamp(-m.M13, -1f, 1f));
+        // atan2 rather than asin: asin loses half its digits near a quarter turn.
+        float y = MathF.Atan2(-m.M13, MathF.Sqrt(m.M11 * m.M11 + m.M12 * m.M12));
         float x = MathF.Atan2(m.M23, m.M33);
         float z = MathF.Atan2(m.M12, m.M11);
         return new Vector3(x, y, z);

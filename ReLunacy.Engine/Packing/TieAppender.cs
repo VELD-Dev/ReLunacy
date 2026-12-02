@@ -189,6 +189,9 @@ public static partial class TieAppender
         var clusters = IghwRelayout.Find(secs, Clusters);
         var strings = IghwRelayout.Find(secs, Strings);
         var cubes = IghwRelayout.Find(secs, Cubes);
+        // Resistance 2 has no Tie clusters in any zone: where its Ties are culled from is not known yet.
+        if (classes != null && placements != null && names != null && strings != null && clusters == null)
+            throw new Refusal("adding Ties needs the zone's Tie clusters (0x72D0), which this game does not have");
         if (classes == null || placements == null || names == null || clusters == null || strings == null)
             throw new Refusal("the zone has no Tie tables (0x7200 / 0x7240 / 0x72C0 / 0x72D0 / 0x11300); pick a zone that has Ties");
         if (placements.LengthWord != 0x80 || names.LengthWord != 0x10 || clusters.LengthWord != 0x20 || classes.LengthWord != 8
