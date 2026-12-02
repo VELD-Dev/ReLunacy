@@ -57,7 +57,7 @@ public partial class EntityRegion
     /// <summary>Why a Pod, Area or Scent (<paramref name="kind"/>) cannot go in the layer, or null.</summary>
     public string? GroupLayerProblem(string kind, int layer)
     {
-        if (IsOldEngine || !References.Editable) return "references not editable";
+        if (IsOldEngine || !References.Editable || References.Pooled) return "references not editable";
         if (layer < 0 || layer >= Layers.Count) return "no such layer";
         int last = References.LastLayer(kind);
         return layer >= last ? null : $"layer after {Layers[last]}";

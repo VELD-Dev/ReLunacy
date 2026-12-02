@@ -307,6 +307,8 @@ public sealed class Ighw02
         _pointers.Add(new Pointer { Field = field, At = at, Target = target, TargetAt = targetAt });
     }
 
+    public void RemovePointer(Pointer pointer) => _pointers.Remove(pointer);
+
     public byte[] Serialize()
     {
         int at = 0x10 + 0x10 * Chunks.Count;

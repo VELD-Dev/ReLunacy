@@ -10,7 +10,7 @@ Because the European date format is better, please keep date format like this: `
 
 [View diff](https://github.com/VELD-Dev/ReLunacy/compare/0.05.1..0.06)
 
-- New level editing and saving on Resistance 2, A Crack in Time, Full Frontal Assault, All 4 One and Into the Nexus: Mobys, Ties, UFrags, volumes, cameras, paths, and Clue and Moby settings.
+- New level editing and saving on Resistance 2, A Crack in Time, Full Frontal Assault, All 4 One and Into the Nexus: Mobys, Ties, UFrags, volumes, cameras, paths, and Clue and Moby settings with the instances they name.
 - New project system (`.lunaproj`): File > Save keeps your edits in a project, and Install to Game writes them into the game.
 - New **Resistance: Fall of Man** support: Ties, UFrags, Mobys, volumes, paths, Clue, controllers, lighting, reflections, effects, foliages, shrubs, sound banks and instance names (when `ps3debug.dat` has them).
   - Level editing, model import and collision import are not supported yet.

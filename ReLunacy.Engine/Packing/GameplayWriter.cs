@@ -584,7 +584,10 @@ public static partial class GameplayWriter
 
         // Mobys: placement; their settings (record +0x0C offset, +0x10 size, like a Clue's) are written with the
         // others below.
-        var settingsUsers = new List<(string Label, uint Offset, uint Size, byte[] Settings)>();
+        var settingsUsers = new List<SettingsUser>();
+        // The record a settings user is, by its place in its table (for a block that changes size).
+        GpInstance Holder(GpKind kind, uint section, long record) =>
+            new(kind, (int)((record - prius.QuerySection(section).offset) / prius.QuerySection(section).length));
         if (Records(prius, MobyRecords, MobyMeta) is { } mobys)
             foreach (var moby in Counted(region.MobyInstances.Entities.OfType<EntityMoby>(), m => m.GameplayIndex))
             {
@@ -596,7 +599,8 @@ public static partial class GameplayWriter
                 if (Scalar(file, record + 0x2C, t.Scale.X)) what.Add("scale");
                 if (what.Count > 0) changes.Add($"Moby {moby.Name}: {string.Join(", ", what)}");
                 if (moby.Settings.Length > 0)
-                    settingsUsers.Add(($"Moby {moby.Name}", Word(original, record + 0x0C), Word(original, record + 0x10), moby.Settings));
+                    settingsUsers.Add(new($"Moby {moby.Name}", Word(original, record + 0x0C), Word(original, record + 0x10), moby.Settings,
+                        Holder(GpKind.Moby, MobyRecords, record)));
             }
 
         // Volumes and their Clues' settings.
@@ -624,7 +628,8 @@ public static partial class GameplayWriter
             }
             if (volume.BaseVolume.Clue is { } clue && clues != null && clues.TryTake(clue.Tuid, out long clueRecord))
             {
-                settingsUsers.Add(($"Clue {clue.Name}", Word(original, clueRecord + 0x04), Word(original, clueRecord + 0x08), clue.Settings));
+                settingsUsers.Add(new($"Clue {clue.Name}", Word(original, clueRecord + 0x04), Word(original, clueRecord + 0x08), clue.Settings,
+                    Holder(GpKind.Clue, ClueRecords, clueRecord)));
             }
         }
 
@@ -641,10 +646,12 @@ public static partial class GameplayWriter
                 if (Rotation(file, record + 0x14, controller.Transform.Rotation)) what.Add("rotation");
                 if (controller is not EntityCamera && Position(file, record + 0x20, controller.Transform.Scale)) what.Add("scale");
                 if (what.Count > 0) changes.Add($"{label} {controller.Name}: {string.Join(", ", what)}");
-                settingsUsers.Add(($"{label} {controller.Name}", Word(original, record), Word(original, record + 0x04), controller.Controller.Settings));
+                settingsUsers.Add(new($"{label} {controller.Name}", Word(original, record), Word(original, record + 0x04), controller.Controller.Settings,
+                    Holder(GpKind.Controller, ControllerRecords, record)));
             }
 
-        WriteSettings(file, original, settingsUsers, changes, problems, afterSave);
+        var resized = new List<(GpInstance Holder, byte[] Block)>();
+        WriteSettings(file, original, GameplayGroupReader.FormOf(prius), settingsUsers, changes, problems, afterSave, resized);
 
         // Paths: their points, where the count is the file's.
         if (Records(prius, PathRecords, PathMeta) is { } paths)
@@ -676,6 +683,21 @@ public static partial class GameplayWriter
         // Pods: their member lists (may grow the file; see PodWriter). A save that went through the structural pass
         // (GameplayStructure) has written them already.
         if (!skipPods) file = PodWriter.Patch(file, region.Pods, changes, problems).Bytes;
+
+        // Settings blocks that changed size (a pooled reference set or unset): laid in again through the document.
+        if (resized.Count > 0)
+        {
+            try
+            {
+                var doc = GpPriusDocument.Parse(file);
+                foreach (var (holder, block) in resized) doc.ReplaceSettings(holder, block);
+                file = doc.Serialize();
+            }
+            catch (Exception e)
+            {
+                problems.Add($"settings that change size could not be written ({e.Message}); their reference changes are not saved");
+            }
+        }
 
         return (file, changes, problems);
     }
@@ -806,19 +828,34 @@ public static partial class GameplayWriter
     /// replaced the file (<paramref name="afterSave"/>), every instance of a written block is given the written
     /// bytes: an untouched sibling still holding the old ones would otherwise write them back on the next save.
     /// </summary>
-    private static void WriteSettings(byte[] file, byte[] original, List<(string Label, uint Offset, uint Size, byte[] Settings)> users,
-        List<string> changes, List<string> problems, List<Action>? afterSave)
+    /// <summary>A Moby, Clue or controller whose settings the editor holds: the block its record names and its record.</summary>
+    private readonly record struct SettingsUser(string Label, uint Offset, uint Size, byte[] Settings, GpInstance Holder);
+
+    /// <summary>
+    /// The settings blocks the editor changed, each written once (a block several instances share takes the first edit).
+    /// A pooled block (All 4 One, Into the Nexus) is laid out again with its references (<see cref="GpPriusDocument.WritePooledStruct"/>):
+    /// in place when its size holds, else listed in <paramref name="resized"/> for the document to take.
+    /// </summary>
+    private static void WriteSettings(byte[] file, byte[] original, GameplayGroupReader.SettingsForm form, List<SettingsUser> users,
+        List<string> changes, List<string> problems, List<Action>? afterSave, List<(GpInstance Holder, byte[] Block)> resized)
     {
         foreach (var block in users.Where(u => u.Offset != 0).GroupBy(u => u.Offset))
         {
             var members = block.ToList();
-            var edited = members.Where(u => !SameAsFile(original, u.Offset, u.Size, u.Settings)).ToList();
+            bool pooled = form.Pooled && GpPriusDocument.InnerSections(original.AsSpan((int)block.Key, (int)Math.Min(members[0].Size, original.Length - block.Key))).Count > 0;
+            var edited = members.Where(u => pooled
+                ? !form.Struct(u.Offset, u.Size).AsSpan().SequenceEqual(u.Settings)
+                : !SameAsFile(original, u.Offset, u.Size, u.Settings)).ToList();
             if (edited.Count == 0) continue;
             var chosen = edited[0];
             foreach (var other in edited.Skip(1))
                 if (!other.Settings.AsSpan().SequenceEqual(chosen.Settings))
                     problems.Add($"{other.Label}: its settings are shared with {chosen.Label}, edited differently; {chosen.Label}'s were written");
-            if (!Settings(file, original, chosen.Offset, chosen.Size, chosen.Settings, out string? problem))
+            if (pooled)
+            {
+                if (!PooledSettings(file, original, form, chosen, problems, resized)) continue;
+            }
+            else if (!Settings(file, original, chosen.Offset, chosen.Size, chosen.Settings, out string? problem))
             {
                 if (problem != null) problems.Add($"{chosen.Label}: {problem}");
                 continue;
@@ -833,6 +870,27 @@ public static partial class GameplayWriter
                     if (member.Settings.Length == written.Length) written.CopyTo(member.Settings, 0);
             });
         }
+    }
+
+    /// <summary>A pooled settings block written with the editor's struct; false when nothing changed or it could not be.</summary>
+    private static bool PooledSettings(byte[] file, byte[] original, GameplayGroupReader.SettingsForm form, SettingsUser user,
+        List<string> problems, List<(GpInstance Holder, byte[] Block)> resized)
+    {
+        if (user.Offset + (long)user.Size > original.Length) return false;
+        byte[] block = original.AsSpan((int)user.Offset, (int)user.Size).ToArray();
+        var found = new List<string>();
+        byte[] now;
+        try { now = GpPriusDocument.WritePooledStruct(block, user.Settings, form.Target, found); }
+        catch (Exception e)
+        {
+            problems.Add($"{user.Label}: settings not written ({e.Message})");
+            return false;
+        }
+        foreach (var p in found) problems.Add($"{user.Label}: {p}");
+        if (now.AsSpan().SequenceEqual(block)) return false;
+        if (now.Length == block.Length) now.CopyTo(file, user.Offset);
+        else resized.Add((user.Holder, now));
+        return true;
     }
 
     /// <summary>Whether a settings struct is what the file holds (unedited).</summary>

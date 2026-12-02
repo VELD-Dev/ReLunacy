@@ -292,7 +292,7 @@ public partial class EntityRegion
 
     /// <summary>The settings a new Clue, controller or Moby starts with: the class default when the region has one (a copy),
     /// else a copy of <paramref name="source"/> with every reference word cleared (zero is "none"), so the new instance
-    /// names nothing of another's. Where references cannot be written (pooled games) the copy keeps its words. A list's
+    /// names nothing of another's. Where references cannot be written (the old engine) the copy keeps its words. A list's
     /// entries live outside the struct and stay in the saved block.</summary>
     internal (byte[] Settings, IReadOnlyList<Assets.LevelElements.ClueReference> References) StartingSettings(
         ClassDefaults.Default? classDefault, byte[]? source, IReadOnlyList<Assets.LevelElements.ClueReference>? references)
