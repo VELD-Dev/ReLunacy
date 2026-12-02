@@ -835,6 +835,8 @@ public class LunaWindow : IDisposable
             Engine.Packing.LightmapBakeJob.Survey(fileManager, EntityManager.Singleton.Regions.ToList());
         }
         _bakeLights = null;
+        // A new scene: what was found in the last one (moons to copy, surveys, the explorer's tree) is found again.
+        EntityManager.StructureVersion++;
 
         foreach (var listener in openFrames.OfType<ILevelListener>())
             listener.OnLevelLoaded();

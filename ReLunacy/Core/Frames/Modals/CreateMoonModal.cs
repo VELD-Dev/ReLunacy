@@ -19,16 +19,18 @@ public sealed class CreateMoonModal : Modal
     private const float Row = 56f, Thumb = 48f;
 
     // The moons a new one can copy, found again only when the scene's structure changes.
-    private static int _cachedVersion = -1;
+    // Keyed on the level and its region count too: a load does not have to change the structure version.
+    private static (object? Level, int Regions, int Version) _cachedKey = (null, -1, -1);
     private static List<MoonSurface> _cached = [];
 
     private static List<MoonSurface> Surfaces()
     {
-        if (_cachedVersion != EntityManager.StructureVersion)
+        var key = (LunaWindow.Instance.Level as object, EntityManager.Singleton.Regions.Count, EntityManager.StructureVersion);
+        if (_cachedKey != key)
         {
             var regions = EntityManager.Singleton.Regions.ToList();
             _cached = LunaWindow.Instance.Level is { IsOldEngine: false } ? MoonCreator.Surfaces(regions) : [];
-            _cachedVersion = EntityManager.StructureVersion;
+            _cachedKey = key;
         }
         return _cached;
     }
