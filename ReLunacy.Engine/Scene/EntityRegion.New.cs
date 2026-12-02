@@ -41,6 +41,7 @@ public partial class EntityRegion
                 break;
             case EntityVolume volume: Volumes.Add(volume); if (volume.BaseVolume.Clue != null) RefreshVolumeRoles(); break;
             case EntityPath path: Paths.Add(path); break;
+            case EntityBakeLight light: BakeLights.Add(light); EntityManager.StructureVersion++; return;
             case EntityCamera camera: Cameras.Add(camera); _controllers.Add(camera.Controller); break;
             case EntityController controller: ControllerInstances.Add(controller); _controllers.Add(controller.Controller); break;
             default: throw new ArgumentException($"{entity.GetType().Name} cannot be added.", nameof(entity));
@@ -57,6 +58,7 @@ public partial class EntityRegion
             case EntityTie tie: (tie.New?.Zone ?? Zones.FirstOrDefault(z => z.TieInstances.Entities.Contains(tie)))?.TieInstances.Remove(tie); break;
             case EntityVolume volume: Volumes.Remove(volume); if (volume.BaseVolume.Clue != null) RefreshVolumeRoles(); break;
             case EntityPath path: Paths.Remove(path); break;
+            case EntityBakeLight light: BakeLights.Remove(light); EntityManager.StructureVersion++; return;
             case EntityCamera camera: Cameras.Remove(camera); _controllers.Remove(camera.Controller); break;
             case EntityController controller: ControllerInstances.Remove(controller); _controllers.Remove(controller.Controller); break;
             default: return;
@@ -73,6 +75,7 @@ public partial class EntityRegion
         EntityTie tie => Zones.Any(z => z.TieInstances.Entities.Contains(tie)),
         EntityVolume volume => Volumes.Entities.Contains(volume),
         EntityPath path => Paths.Entities.Contains(path),
+        EntityBakeLight light => BakeLights.Contains(light),
         EntityCamera camera => Cameras.Entities.Contains(camera),
         EntityController controller => ControllerInstances.Entities.Contains(controller),
         _ => false,

@@ -44,6 +44,7 @@ Because the European date format is better, please keep date format like this: `
 - New Create > Moon and moon edit mode in A Crack in Time's space sectors.
 - New collision viewer and editor on every game (viewport toolbar): colours, filters, and editable materials and flags.
 - New Moby collision in the 3D view and the Asset Viewer, with its own toolbar button, panel, filters and colour modes.
+- New lightmap baking: Bake > Bake lightmaps for placed and moved Ties, lit by the region's sun and new bake lights (point, spot and directional, kept in the project) with a live preview.
 - New planet occlusion tools: Bake > Bake occlusion for placed and moved Ties and UFrags (Resistance 2 too), a "Never culled" option, and a view of the occlusion cells.
 - New water bodies, vertical fog, weather and wind controllers, and custom shaders and materials.
 - New undo and redo (Ctrl+Z, Ctrl+Y).

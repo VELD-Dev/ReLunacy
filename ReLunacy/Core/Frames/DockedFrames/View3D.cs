@@ -746,6 +746,19 @@ public class View3D : DockedFrame
                     }
             }
         }
+        // Bake lights (editor only): their marker always, their reach when selected.
+        if (em.renderControllers && !CollisionEditing)
+            foreach (var region in em.Regions)
+            {
+                if (!region.allowRender) continue;
+                foreach (var light in region.BakeLights)
+                {
+                    if (!light.allowRender) continue;
+                    var colour = light.selected ? em.VolumeSelectedColor : new Vector4(Vector3.Clamp(light.Colour, new(0.25f), Vector3.One), 1f);
+                    foreach (var edge in light.Edges(light.selected))
+                        _vkVolumes.Add((edge, colour, (uint)light.ID));
+                }
+            }
         return _vkVolumes;
     }
 

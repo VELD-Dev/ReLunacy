@@ -4,6 +4,7 @@ using ReLunacy.Core.Frames.DockedFrames;
 using ReLunacy.Core.Frames.Modals;
 using ReLunacy.Core.Placement;
 using ReLunacy.Engine.Assets.LevelElements;
+using ReLunacy.Engine.Scene;
 using ReLunacy.Utility;
 using ReLunacy.Utility.Localization;
 
@@ -71,6 +72,17 @@ internal static class CreateMenuDraw
                     : view.MoonRotation(place.Point);
                 InstancePlacer.CreateController(template, place.Point, rotation);
             }
+            ImGui.EndMenu();
+        }
+        if (ImGui.BeginMenu($"{Icons.Lightbulb}  {LM.Get("GUI_Create_BakeLight")}", enabled))
+        {
+            foreach (var kind in new[] { BakeLightKind.Point, BakeLightKind.Spot, BakeLightKind.Directional })
+                if (ImGui.MenuItem(LM.Get($"GUI_BakeLight_{kind}")))
+                {
+                    var place = view!.CentrePlacement();
+                    // Lifted off the surface; spots and directional lights look down the view.
+                    InstancePlacer.CreateBakeLight(kind, place.Point + Vector3.UnitY * 3f, place.Forward);
+                }
             ImGui.EndMenu();
         }
         if (ImGui.MenuItem($"{Icons.Gear}  {LM.Get("GUI_Create_Pod")}", "", false, enabled && InstancePlacer.TargetRegion()?.GroupLayers("Pod").Any() == true))

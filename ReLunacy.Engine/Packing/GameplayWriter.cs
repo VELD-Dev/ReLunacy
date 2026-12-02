@@ -455,7 +455,9 @@ public static partial class GameplayWriter
                 foreach (var (name, bytes) in named.Files) { plan.Entries[name] = bytes; current[name] = bytes; }
             }
 
-            // Planet occlusion last, on everything above: bakes, never-culled flags, retail bits back (OcclusionBake).
+            // Stored lightmap bakes into their Ties' pairs (BakeLights), then planet occlusion last, on everything above:
+            // bakes, never-culled flags, retail bits back (OcclusionBake).
+            ApplyLightmaps(files, plan, current);
             ApplyOcclusion(files, regions, plan, current, afterSave);
         }
         if (shaderSwaps is { Count: > 0 })
@@ -526,6 +528,20 @@ public static partial class GameplayWriter
         plan.Problems.AddRange(problems.Select(p => $"occlusion: {p}"));
         foreach (var (name, bytes) in written) { plan.Entries[name] = bytes; current[name] = bytes; }
         afterSave?.Add(() => { OcclusionBake.CommitFlags(level, present, flagged); OcclusionBake.Persist(); });
+    }
+
+    /// <summary>The project's lightmap bakes written into the Ties they are of (<see cref="TieAppender.ApplyLightmaps"/>).</summary>
+    private static void ApplyLightmaps(FileManager files, SavePlan plan, Dictionary<string, byte[]> current)
+    {
+        if (files.GameDefinition is not { } game || Importing.TieClassLayout.For(game.Id) is not { } layout) return;
+        var bakes = BakeLights.Bakes(OcclusionBake.LevelName(files));
+        if (bakes.Count == 0) return;
+        byte[]? Read(string name) => current.TryGetValue(name, out var held) ? held
+            : plan.Entries.TryGetValue(name, out var planned) ? planned : files.ReadOriginal(name);
+        var (written, changes, problems) = TieAppender.ApplyLightmaps(Read, bakes, layout.Kind);
+        plan.Changes.AddRange(changes.Select(c => $"lightmaps: {c}"));
+        plan.Problems.AddRange(problems.Select(p => $"lightmaps: {p}"));
+        foreach (var (name, bytes) in written) { plan.Entries[name] = bytes; current[name] = bytes; }
     }
 
     /// <summary>A line for the problems when renamed instances are named in the level's scripts: instances.lua.trimmed lists the

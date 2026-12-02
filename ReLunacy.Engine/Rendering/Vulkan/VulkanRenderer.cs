@@ -2240,7 +2240,7 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
             int i = visible[k];
             int mat = _drawMatSlot[i];
             VkPipeline drawPipeline = RetailBackfaceCulling && _matCullBack[mat] > 0.5f ? CullBackVariant(pipeline, _instMirrored[i]) : pipeline;
-            if (_instRsx[i] >= 0)
+            if (_instRsx[i] >= 0 && !BakePreviewed(i))
                 drawPipeline = RetailPipeline(RetailSetFor(i), drawPipeline);
             if (drawPipeline.Handle != boundPipeline.Handle)
             {
@@ -2342,6 +2342,7 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
         light.ReflectionDebugView = ReflectionDebugMode;
         light.BakedDebugView = LightingDebugMode;
         WriteNewEngineFog(ref light);
+        WriteBakeLights(ref light);
         light.SceneTime = (float)_skyClock.Elapsed.TotalSeconds;
         *(LightData*)_lightMappings[_slot] = light;
         _volumeCount = volumes.Count;

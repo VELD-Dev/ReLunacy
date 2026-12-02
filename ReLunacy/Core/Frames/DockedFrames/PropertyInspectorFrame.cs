@@ -281,6 +281,8 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
             RenderScriptUsers(volumeEntity, "Volume", volumeEntity.BaseVolume.Index);
             RenderVolumeScripts(volumeEntity);
         }
+        else if (SelectedEntity is EntityBakeLight bakeLight)
+            RenderBakeLight(bakeLight);
         else if (SelectedEntity is EntityController controllerEntity)
         {
             var controller = controllerEntity.Controller;

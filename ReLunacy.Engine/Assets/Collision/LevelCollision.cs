@@ -51,6 +51,9 @@ public sealed class LevelCollision
         GridCellSize = gridCellSize;
     }
 
+    /// <summary>A collision with nothing in it.</summary>
+    public static readonly LevelCollision Empty = new([], [], Vector3.Zero, Vector3.Zero, 0f);
+
     private const int HeaderSize = 0x80;
     private const int InstanceStride = 0x80;
 
