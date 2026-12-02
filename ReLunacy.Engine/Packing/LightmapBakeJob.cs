@@ -13,8 +13,9 @@ public sealed record LightmapBakeItem(EntityTie Tie, ulong Tuid, EntityRegion Re
 
 /// <summary>
 /// Lightmap bakes of a level (Bake > Lightmaps): which Ties take one and baking them with the visible bake lights of their
-/// region (<see cref="EntityBakeLight"/>), the region's sun and ambient, shadowed by the region's collision (the Tie's own
-/// collision left out) and the Tie itself. Results go to the project (<see cref="BakeLights.Store(string, LightmapBakeEntry)"/>);
+/// region (<see cref="EntityBakeLight"/>), the region's sun and ambient, shadowed by the Tie itself at the pose it is baked for,
+/// the visible Ties and UFrags between it and a light (where they are now), and the region's collision for what is further
+/// (the Tie's own left out). Mobys cast no shadow. Results go to the project (<see cref="BakeLights.Store(string, LightmapBakeEntry)"/>);
 /// a save writes them (<see cref="TieAppender.ApplyLightmaps"/>).
 /// </summary>
 public sealed class LightmapBakeJob
@@ -32,6 +33,9 @@ public sealed class LightmapBakeJob
 
     private readonly FileManager _files;
     private readonly Dictionary<string, OcclusionScene?> _scenes = new();
+
+    /// <summary>How far along a directional light (or the sun) a Tie or UFrag can shadow from; the collision covers the rest.</summary>
+    private const float DirectionalReach = 256f;
 
     private LightmapBakeJob(FileManager files, TieClassLayout.Kinds kind)
     {
@@ -85,6 +89,7 @@ public sealed class LightmapBakeJob
         {
             (OcclusionScene.FromTriangles(LightmapBake.Triangles(item.Tie.BaseTie, item.Pose), -1), null),
         };
+        if (Casters(item, lights, sun) is { } casters) shadows.Add((casters, null));
         if (Scene(item.Region.RegionName) is { } scene) shadows.Add((scene, OwnCollision(scene, item.Pose, item.Tie.BaseTie.Id)));
         var result = LightmapBake.Bake(surface, LightmapBake.SizeFor(surface, Kind), lights, new LightmapBakeOptions(sun, ambient,
             IncludeAmbient ? 24 : 0), shadows, Kind, progress, cancel);
@@ -116,5 +121,95 @@ public sealed class LightmapBakeJob
             set.Add(i);
         }
         return set;
+    }
+
+    /// <summary>The visible Ties and UFrags of the region (where they are now, the baked Tie left out) that can stand between the
+    /// baked Tie and a light: their bounds reach the capsule from it to each point or spot light, or along each directional light
+    /// and the sun for <see cref="DirectionalReach"/>, or its ambient occlusion distance. Mobys cast no shadow.</summary>
+    private OcclusionScene? Casters(LightmapBakeItem item, IReadOnlyList<BakeLightSource> lights, BakeLightSource? sun)
+    {
+        var (localCentre, localRadius) = item.Tie.BaseTie.GetBoundingSphere();
+        var centre = Vector3.Transform(localCentre, item.Pose);
+        float radius = localRadius * new Vector3(item.Pose.M11, item.Pose.M12, item.Pose.M13).Length();
+        var ends = new List<Vector3> { centre };
+        foreach (var light in lights.Append(sun))
+        {
+            if (light == null) continue;
+            if (light.Kind == BakeLightKind.Directional) ends.Add(centre - light.Direction * DirectionalReach);
+            else if (Vector3.Distance(light.Position, centre) <= light.Radius + radius) ends.Add(light.Position);
+        }
+        float near = radius + 4f;
+
+        bool Reaches(Vector3 c, float r)
+        {
+            foreach (var end in ends)
+            {
+                var axis = end - centre;
+                float t = axis.LengthSquared() > 1e-8f ? Math.Clamp(Vector3.Dot(c - centre, axis) / axis.LengthSquared(), 0f, 1f) : 0f;
+                if (Vector3.Distance(c, centre + axis * t) <= r + near) return true;
+            }
+            return false;
+        }
+
+        var points = new List<Vector3>();
+        foreach (var zone in item.Region.Zones)
+        {
+            if (!zone.allowRender) continue;
+            foreach (var tie in zone.TieInstances.Entities.OfType<EntityTie>())
+            {
+                if (!tie.allowRender || ReferenceEquals(tie, item.Tie)) continue;
+                var world = tie.Transform.GetMatrix();
+                var (c, r) = tie.BaseTie.GetBoundingSphere();
+                if (Reaches(Vector3.Transform(c, world), r * MathF.Max(tie.Transform.Scale.X, MathF.Max(tie.Transform.Scale.Y, tie.Transform.Scale.Z))))
+                    points.AddRange(LightmapBake.Triangles(tie.BaseTie, world));
+            }
+            foreach (var ufrag in zone.UFrags.Entities.OfType<EntityUFrag>())
+            {
+                if (!ufrag.allowRender) continue;
+                var (c, r) = Bounds(ufrag);
+                if (Reaches(c, r)) points.AddRange(UFragTriangles(ufrag));
+            }
+        }
+        return points.Count > 0 ? OcclusionScene.FromTriangles(points, -2) : null;
+    }
+
+    private readonly Dictionary<EntityUFrag, (Vector3 Centre, float Radius)> _ufragBounds = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>A UFrag's sphere where it is now, from its vertices (its file sphere is not in the same space on every game).</summary>
+    private (Vector3 Centre, float Radius) Bounds(EntityUFrag ufrag)
+    {
+        lock (_ufragBounds)
+        {
+            if (_ufragBounds.TryGetValue(ufrag, out var held)) return held;
+            var world = ufrag.Transform.GetMatrix();
+            var p = ufrag.UFrag.GetVertexPositions();
+            Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
+            for (int i = 0; i + 2 < p.Length; i += 3)
+            {
+                var v = Vector3.Transform(new Vector3(p[i], p[i + 1], p[i + 2]), world);
+                lo = Vector3.Min(lo, v);
+                hi = Vector3.Max(hi, v);
+            }
+            return _ufragBounds[ufrag] = p.Length < 3 ? (world.Translation, 0f) : ((lo + hi) / 2f, (hi - lo).Length() / 2f);
+        }
+    }
+
+    private static List<Vector3> UFragTriangles(EntityUFrag entity)
+    {
+        var list = new List<Vector3>();
+        var world = entity.Transform.GetMatrix();
+        var p = entity.UFrag.GetVertexPositions();
+        var idx = entity.UFrag.GetIndices();
+        int vertices = p.Length / 3;
+        for (int i = 0; i + 2 < idx.Length; i += 3)
+        {
+            if (idx[i] >= vertices || idx[i + 1] >= vertices || idx[i + 2] >= vertices) continue;
+            for (int c = 0; c < 3; c++)
+            {
+                int v = (int)idx[i + c];
+                list.Add(Vector3.Transform(new Vector3(p[3 * v], p[3 * v + 1], p[3 * v + 2]), world));
+            }
+        }
+        return list;
     }
 }
