@@ -541,6 +541,17 @@ public static partial class PlanetOcclusion
         return (o, g);
     }
 
+    /// <summary>
+    /// The region has Resistance 2's occlusion (0x8300 grid version 6, not decoded). Its loader (EBOOT 0x658C84) matches objects
+    /// as A Crack in Time's does (table A UFrags by the 0x6200 +0x30 sphere, B Ties by the 0x7240 +0x40 sphere and TUID, 0x6588F0)
+    /// into a zeroed array of {byte, bit mask} words, so an object no record matches gets mask 0: never hidden.
+    /// </summary>
+    public static bool IsResistance2(byte[] collision)
+    {
+        var grid = IghwRelayout.Find(IghwRelayout.Sections(collision), GridSection);
+        return grid != null && grid.Size >= 4 && BinaryPrimitives.ReadInt32BigEndian(collision.AsSpan(grid.Offset)) == 6;
+    }
+
     /// <summary>The collision file with new occlusion sections.</summary>
     public static byte[] Write(byte[] collision, Objects objects, byte[] grid) =>
         IghwRelayout.Relayout(collision, new Dictionary<uint, byte[]> { [ObjectsSection] = objects.Write(), [GridSection] = grid });

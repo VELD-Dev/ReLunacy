@@ -32,7 +32,8 @@ public sealed class TieClassResult
 }
 
 /// <summary>
-/// Writes a new-engine (A Crack in Time) Tie class asset: an IGHW 1.1 container with the nine standard sections
+/// Writes a new-engine Tie class asset (A Crack in Time; All 4 One, Into the Nexus and Full Frontal Assault with 0x3900; Resistance 2
+/// with the old primitive fields: <see cref="TieClassLayout"/>): an IGHW 1.1 container with the nine standard sections
 /// (docs/reverse/newengine_tie_asset_writing.md 1, 3), laid out by <see cref="IghwRelayout"/> from a template class of the
 /// same level so the header, fix-ups and the fields nobody has decoded come from a loadable class: 0x3400 +0x0E, +0x1C,
 /// +0x74, +0x78 and the rest not listed below are copied. Written fresh: the vertex block (20 B, per-axis scale = max(1, max
@@ -49,32 +50,19 @@ public sealed class TieClassResult
 /// </summary>
 public static class TieClassBuilder
 {
-    private static readonly uint[] SectionIds = [0x5600, 0x5B00, 0x3000, 0x3200, 0x3F00, 0x3300, 0x3500, 0x3410, 0x3400];
-    private const int PrimitiveSize = 0x40, BoxSize = 0x20, DefinitionSize = 0x80, SlotRecordSize = 0x10, VertexSize = 20;
+    private const int PrimitiveSize = 0x40, BoxSize = 0x20, SlotRecordSize = 0x10, VertexSize = 20;
 
-    /// <summary>The template must be a plain ACiT class: exactly the nine standard sections (no UV animation, no embedded
-    /// texture), the 0x80 definition with +0x74 = FFFFFFFF, and pointers at the start of their sections.</summary>
-    public static string? CheckTemplate(byte[] template)
-    {
-        List<IghwRelayout.Section> sections;
-        try { sections = IghwRelayout.Sections(template); }
-        catch (InvalidDataException e) { return e.Message; }
-        if (sections.Count != SectionIds.Length || SectionIds.Any(id => IghwRelayout.Find(sections, id) == null))
-            return "the template has sections other than the nine standard ones (UV animation or an embedded texture)";
-        var def = IghwRelayout.Find(sections, 0x3400)!;
-        if (def.Size != DefinitionSize) return "the template's 0x3400 is not the 0x80 ACiT record";
-        if (BinaryPrimitives.ReadUInt32BigEndian(template.AsSpan(def.Offset + 0x74)) != 0xFFFFFFFF)
-            return "the template carries an auxiliary block at 0x3400 +0x74";
-        foreach (var (field, id) in new[] { (0x00, 0x3300u), (0x04, 0x3F00u), (0x64, 0x3410u) })
-            if (BinaryPrimitives.ReadUInt32BigEndian(template.AsSpan(def.Offset + field)) != IghwRelayout.Find(sections, id)!.Offset)
-                return $"the template's pointer at 0x3400 +0x{field:X2} is not the start of 0x{id:X}";
-        return null;
-    }
+    /// <summary>Null when <paramref name="template"/> is a plain class of the game's layout (A Crack in Time when none is given):
+    /// exactly its standard sections (no UV animation, no embedded texture) and pointers at the start of their sections
+    /// (<see cref="TieClassLayout.CheckTemplate"/>).</summary>
+    public static string? CheckTemplate(byte[] template, TieClassLayout? layout = null) =>
+        (layout ?? TieClassLayout.CrackInTime).CheckTemplate(template);
 
     /// <summary>A class's material slots as the writer would need them for the same shaders: the shader TUID, and the
     /// feature mask, fades, blend mask and density of the first primitive that uses the slot (the slot's own 0x3500 record).</summary>
-    public static List<ImportMaterialSlot> ReadSlots(byte[] classBytes)
+    public static List<ImportMaterialSlot> ReadSlots(byte[] classBytes, TieClassLayout? layout = null)
     {
+        layout ??= TieClassLayout.CrackInTime;
         var sections = IghwRelayout.Sections(classBytes);
         var s5600 = IghwRelayout.Find(sections, 0x5600)!;
         var s3500 = IghwRelayout.Find(sections, 0x3500)!;
@@ -93,11 +81,12 @@ public static class TieClassBuilder
             }
             for (int p = 0; p < count; p++)
             {
-                int a = prims + PrimitiveSize * p;
-                if (classBytes[a + 0x2A] != i) continue;
-                slot.FeatureMask = classBytes[a + 0x24];
-                slot.BlendMask = BinaryPrimitives.ReadUInt16BigEndian(classBytes.AsSpan(a + 0x0A));
-                slot.Fades = [.. Enumerable.Range(0, 4).Select(k => BinaryPrimitives.ReadInt16BigEndian(classBytes.AsSpan(a + 0x30 + 2 * k)))];
+                var record = classBytes.AsSpan(prims + PrimitiveSize * p, PrimitiveSize);
+                var (at, mask, fades) = layout.ReadPrimitive(record);
+                if (at != i) continue;
+                slot.FeatureMask = mask;
+                slot.BlendMask = layout.ReadLayers(record).Blend;
+                slot.Fades = fades;
                 break;
             }
             slots.Add(slot);
@@ -106,10 +95,11 @@ public static class TieClassBuilder
     }
 
     /// <summary>Splits <paramref name="model"/> (unless <paramref name="split"/> is given) and writes the class.</summary>
-    public static TieClassResult Build(ImportModel model, ulong tuid, byte[] template, SplitResult? split = null)
+    public static TieClassResult Build(ImportModel model, ulong tuid, byte[] template, SplitResult? split = null, TieClassLayout? layout = null)
     {
+        layout ??= TieClassLayout.CrackInTime;
         var result = new TieClassResult { Tuid = tuid, Name = model.Name };
-        string? problem = CheckTemplate(template);
+        string? problem = CheckTemplate(template, layout);
         if (problem != null) return Fail(result, problem);
         split ??= TieSplitter.Split(model);
         result.Split = split;
@@ -122,6 +112,7 @@ public static class TieClassBuilder
             if (slot.Lightmapped && p.Uv1 == null) return Fail(result, $"slot '{slot.Name}' is lightmapped and the model has no second UV set (TEXCOORD_1)");
             if (slot.OverlaySlot >= 0)
             {
+                if (!layout.Overlays) return Fail(result, $"slot '{slot.Name}' has an overlay layer, which only A Crack in Time classes can be given");
                 if (slot.OverlaySlot >= model.Slots.Count || slot.OverlaySlot == p.Slot) return Fail(result, $"slot '{slot.Name}' has no valid overlay layer");
                 if (!slot.Lightmapped) return Fail(result, $"slot '{slot.Name}' has an overlay layer and is not lightmapped (every retail overlay primitive is)");
                 if (slot.BlendMask != 0 || model.OverlayMask == null) return Fail(result, $"slot '{slot.Name}' has an overlay layer and the class has no overlay mask");
@@ -202,15 +193,8 @@ public static class TieClassBuilder
             BinaryPrimitives.WriteUInt16BigEndian(a[0x0A..], slot.BlendMask);
             a[0x0D] = (byte)p.Batch;
             a[0x0F] = 1;
-            for (int r = 0; r < 4; r++)
-            {
-                BinaryPrimitives.WriteUInt16BigEndian(a[(0x10 + 4 * r)..], 0);
-                BinaryPrimitives.WriteUInt16BigEndian(a[(0x12 + 4 * r)..], (ushort)p.Indices.Length);
-            }
             byte cs = (byte)slotMap[p.Slot];
-            a[0x21] = cs; a[0x2A] = cs; a[0x2B] = 0xFF;
-            BinaryPrimitives.WriteUInt16BigEndian(a[0x22..], 0xFFFF);
-            BinaryPrimitives.WriteUInt16BigEndian(a[0x28..], 0xFFFF);
+            layout.WritePrimitive(a, cs, slot.FeatureMask, slot.Fades, p.Indices.Length);
             if (slot.OverlaySlot >= 0)
             {
                 byte second = (byte)slotMap[slot.OverlaySlot];
@@ -220,8 +204,6 @@ public static class TieClassBuilder
                 foreach (var uv in p.Uv0) overlayUvs.Add(uv * slot.OverlayUvScale + slot.OverlayUvOffset);
                 overlays++;
             }
-            a[0x24] = slot.FeatureMask;
-            for (int k = 0; k < 4; k++) BinaryPrimitives.WriteInt16BigEndian(a[(0x30 + 2 * k)..], slot.Fades[k]);
 
             var b = boxes.AsSpan(i * BoxSize, BoxSize);
             WriteVector3(b, (maxp - min) * 0.5f);
@@ -254,7 +236,7 @@ public static class TieClassBuilder
         }
 
         byte[] name = [.. Encoding.ASCII.GetBytes(model.Name), (byte)0];
-        var definition = template.AsSpan(defAt, DefinitionSize).ToArray();
+        var definition = template.AsSpan(defAt, layout.DefinitionSize).ToArray();
         definition[0x0F] = (byte)prims.Count;
         BinaryPrimitives.WriteUInt32BigEndian(definition.AsSpan(0x18), (uint)vertices.Length);
         BinaryPrimitives.WriteSingleBigEndian(definition.AsSpan(0x20), scale.X);
@@ -266,8 +248,10 @@ public static class TieClassBuilder
         WriteVector3(definition.AsSpan(0x40), half);
         WriteVector3(definition.AsSpan(0x50), centre);
         BinaryPrimitives.WriteUInt64BigEndian(definition.AsSpan(0x68), tuid);
-        // +0x74: the overlay run's byte offset in 0x3000 (not fixed up), FFFFFFFF without one.
-        BinaryPrimitives.WriteUInt32BigEndian(definition.AsSpan(0x74), overlays > 0 ? (uint)(vertices.Length + 4 * lightmapUvs.Count) : 0xFFFFFFFF);
+        // +0x74 on A Crack in Time: the overlay run's byte offset in 0x3000 (not fixed up), FFFFFFFF without one. QForce's points
+        // at 0x3900 (moved with it by the relayout), Resistance 2's is the template's.
+        if (layout.Kind == TieClassLayout.Kinds.CrackInTime)
+            BinaryPrimitives.WriteUInt32BigEndian(definition.AsSpan(0x74), overlays > 0 ? (uint)(vertices.Length + 4 * lightmapUvs.Count) : 0xFFFFFFFF);
 
         var block = new byte[vertices.Length + 4 * (lightmapUvs.Count + overlayUvs.Count)];
         vertices.CopyTo(block, 0);
@@ -283,12 +267,26 @@ public static class TieClassBuilder
             [0x5600] = shaders, [0x5B00] = flags, [0x3000] = block, [0x3200] = indices, [0x3F00] = boxes,
             [0x3300] = primitives, [0x3500] = slotRecords, [0x3410] = name, [0x3400] = definition,
         };
-        byte[] layout = template;
+        if (layout.TwoLayerTable)
+        {
+            // One {material, FFFF} per primitive for each material set; the sets are equal.
+            int sets = 1 + (int)(BinaryPrimitives.ReadUInt32BigEndian(definition.AsSpan(0x7C)) >> 16);
+            var table = new byte[4 * sets * prims.Count];
+            for (int set = 0; set < sets; set++)
+                for (int i = 0; i < prims.Count; i++)
+                {
+                    int e = 4 * (set * prims.Count + i);
+                    BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(e), (ushort)slotMap[prims[i].Slot]);
+                    BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(e + 2), 0xFFFF);
+                }
+            payloads[0x3900] = table;
+        }
+        byte[] container = template;
         if (overlays > 0)
         {
             var mask = model.OverlayMask!;
             if (mask.Format != 0x06 || mask.MipCount != 1 || mask.Width != mask.Height) return Fail(result, "the overlay mask must be a square single-mip DXT1");
-            layout = IghwRelayout.WithSections(template, [(0x3000, 0x5800, 1, 0), (0x3000, 0x5700, 0x10000000, 0x20), (0x3000, 0x5900, 0x10000000, 8)]);
+            container = IghwRelayout.WithSections(template, [(0x3000, 0x5800, 1, 0), (0x3000, 0x5700, 0x10000000, 0x20), (0x3000, 0x5900, 0x10000000, 8)]);
             var descriptor = new byte[0x20];
             BinaryPrimitives.WriteUInt16BigEndian(descriptor.AsSpan(4), 1);
             descriptor[6] = 0x86; descriptor[7] = 0x29;
@@ -306,7 +304,7 @@ public static class TieClassBuilder
             payloads[0x5700] = descriptor;
             payloads[0x5900] = id;
         }
-        result.Bytes = IghwRelayout.Relayout(layout, payloads);
+        result.Bytes = IghwRelayout.Relayout(container, payloads);
         result.LightmappedPrimitives = lit;
         result.OverlayPrimitives = overlays;
         result.ShaderTuids = shaderTuids;

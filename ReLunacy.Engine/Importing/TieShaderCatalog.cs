@@ -77,7 +77,7 @@ public sealed class TieShaderMatch
 /// <summary>
 /// The shaders an imported Tie can use in a region, with the per-shader primitive values the class writer copies, the
 /// template class, and glTF material matching. Built from the region's 0x1C100 shader list and the Tie classes' own
-/// primitives (A Crack in Time layout: slot +0x2A, feature mask +0x24).
+/// primitives, read with the game's <see cref="TieClassLayout"/>.
 /// </summary>
 public sealed class TieShaderCatalog
 {
@@ -86,6 +86,8 @@ public sealed class TieShaderCatalog
     /// <summary>Tie-proven shaders first (most used first), then the rest by name.</summary>
     public IReadOnlyList<TieShaderCandidate> Candidates { get; private init; } = [];
     public TieTemplateChoice? Template { get; private init; }
+    /// <summary>The game's Tie class layout the catalog was read with.</summary>
+    public TieClassLayout Layout { get; private init; } = TieClassLayout.CrackInTime;
     /// <summary>Set when nothing could be built (not a new-engine level, no Ties).</summary>
     public string? Problem { get; private init; }
     /// <summary>Tie primitives scanned in the region's Ties and in the whole level.</summary>
@@ -104,6 +106,8 @@ public sealed class TieShaderCatalog
     public static TieShaderCatalog Build(FileManager files, LevelData level, string regionName)
     {
         if (files.isOld) return new TieShaderCatalog { Problem = "the old engine has no shader lists to pick from" };
+        var layout = TieClassLayout.For(level);
+        if (layout == null) return new TieShaderCatalog { Problem = "Tie classes can not be written for this game" };
         var region = files.GetOrLoadIGFile($"{regionName}/region.dat");
         if (region == null) return new TieShaderCatalog { Problem = $"{regionName}/region.dat not found" };
         var shaders = ReadTuids(region, 0x1C100);
@@ -114,7 +118,7 @@ public sealed class TieShaderCatalog
         var byTuid = pointers.ToDictionary(p => p.TUID);
         byte[] Read(ulong tuid) => NewEngineAssetLookup.ReadPayload(stream, byTuid[tuid], "Tie");
         return Build(pointers.Select(p => p.TUID), ties, shaders, Read, tuid => level.Shaders.TryGetValue(tuid, out var s)
-            ? new ShaderLabel(s.name, s.NewTextureSourceNames) : null);
+            ? new ShaderLabel(s.name, s.NewTextureSourceNames) : null, layout);
     }
 
     /// <summary>Names a loaded shader gives.</summary>
@@ -125,8 +129,9 @@ public sealed class TieShaderCatalog
     /// <param name="regionShaders">The region's shaders (0x1C100).</param>
     /// <param name="read">The class container bytes.</param>
     public static TieShaderCatalog Build(IEnumerable<ulong> levelClasses, IReadOnlyCollection<ulong> regionClasses, IReadOnlyCollection<ulong> regionShaders,
-        Func<ulong, byte[]> read, Func<ulong, ShaderLabel?> label)
+        Func<ulong, byte[]> read, Func<ulong, ShaderLabel?> label, TieClassLayout? layout = null)
     {
+        layout ??= TieClassLayout.CrackInTime;
         var inRegion = regionClasses.ToHashSet();
         var acc = new Dictionary<ulong, Acc>();
         var templates = new List<(ulong Tuid, uint Word78, int Length)>();
@@ -134,7 +139,7 @@ public sealed class TieShaderCatalog
         foreach (ulong tuid in levelClasses)
         {
             byte[] bytes = read(tuid);
-            var info = ScanClass(bytes);
+            var info = ScanClass(bytes, layout);
             if (info == null) continue;
             bool region = inRegion.Contains(tuid);
             foreach (var p in info.Primitives)
@@ -146,7 +151,7 @@ public sealed class TieShaderCatalog
                 levelPrims++;
                 if (region) regionPrims++;
             }
-            if (region && info.PlainTemplate && TieClassBuilder.CheckTemplate(bytes) == null) templates.Add((tuid, info.Word78, bytes.Length));
+            if (region && info.PlainTemplate && layout.CheckTemplate(bytes) == null) templates.Add((tuid, info.Word78, bytes.Length));
         }
 
         var list = new List<TieShaderCandidate>();
@@ -169,7 +174,8 @@ public sealed class TieShaderCatalog
         var catalog = new TieShaderCatalog
         {
             Candidates = list,
-            Template = ChooseTemplate(templates, read, out string reason) is { } t ? new TieTemplateChoice { ClassTuid = t.Tuid, Bytes = read(t.Tuid), Reason = reason } : null,
+            Layout = layout,
+            Template = ChooseTemplate(templates, layout, out string reason) is { } t ? new TieTemplateChoice { ClassTuid = t.Tuid, Bytes = read(t.Tuid), Reason = reason } : null,
             RegionPrimitives = regionPrims,
             LevelPrimitives = levelPrims,
         };
@@ -203,12 +209,13 @@ public sealed class TieShaderCatalog
         public ulong[] Shaders = [];
         public List<Prim> Primitives = [];
         public Dictionary<int, Vector2> Densities = [];
-        /// <summary>No lightmap, one LOD, single layer, +0x0E = 0 and +0x1C = 4096: a neutral header to copy.</summary>
+        /// <summary>One LOD, single layer, +0x0E = 0, and on A Crack in Time no lightmap and +0x1C = 4096: a neutral header to copy
+        /// (lit primitives are the rule on All 4 One and Into the Nexus; their header has nothing lightmap specific).</summary>
         public bool PlainTemplate;
         public uint Word78;
     }
 
-    private static ClassInfo? ScanClass(byte[] b)
+    private static ClassInfo? ScanClass(byte[] b, TieClassLayout layout)
     {
         try
         {
@@ -216,7 +223,7 @@ public sealed class TieShaderCatalog
             var s5600 = IghwRelayout.Find(sections, 0x5600);
             var s3500 = IghwRelayout.Find(sections, 0x3500);
             var def = IghwRelayout.Find(sections, 0x3400);
-            if (s5600 == null || def == null || def.Size != 0x80) return null;
+            if (s5600 == null || def == null || def.Size != layout.DefinitionSize) return null;
             var info = new ClassInfo { Shaders = new ulong[s5600.Size / 8] };
             for (int i = 0; i < info.Shaders.Length; i++) info.Shaders[i] = BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(s5600.Offset + 8 * i));
             if (s3500 != null)
@@ -228,16 +235,16 @@ public sealed class TieShaderCatalog
             int prims = (int)BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(def.Offset));
             int count = b[def.Offset + 0x0F];
             bool plain = b[def.Offset + 0x0E] == 0;
-            plain &= BinaryPrimitives.ReadSingleBigEndian(b.AsSpan(def.Offset + 0x1C)) == 4096f;
+            bool acit = layout.Kind == TieClassLayout.Kinds.CrackInTime;
+            if (acit) plain &= BinaryPrimitives.ReadSingleBigEndian(b.AsSpan(def.Offset + 0x1C)) == 4096f;
             for (int p = 0; p < count; p++)
             {
-                int a = prims + 0x40 * p;
-                var prim = new Prim(p, b[a + 0x2A], (b[a + 0x0E] & 1) != 0, BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(a + 0x0A)),
-                    BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(a + 0x22)), b[a + 0x24],
-                    BinaryPrimitives.ReadInt16BigEndian(b.AsSpan(a + 0x30)), BinaryPrimitives.ReadInt16BigEndian(b.AsSpan(a + 0x32)),
-                    BinaryPrimitives.ReadInt16BigEndian(b.AsSpan(a + 0x34)), BinaryPrimitives.ReadInt16BigEndian(b.AsSpan(a + 0x36)), b[a + 0x0F]);
+                var record = b.AsSpan(prims + 0x40 * p, 0x40);
+                var (slot, mask, f) = layout.ReadPrimitive(record);
+                var (second, blend) = layout.ReadLayers(record);
+                var prim = new Prim(p, slot, (record[0x0E] & 1) != 0, blend, second, mask, f[0], f[1], f[2], f[3], record[0x0F]);
                 info.Primitives.Add(prim);
-                plain &= !prim.Lit && prim.Blend == 0xFFFF && prim.Second == 0xFFFF && prim.Lods == 1;
+                plain &= (!acit || !prim.Lit) && (!acit || prim.Blend == 0xFFFF) && prim.Second == 0xFFFF && prim.Lods == 1;
             }
             info.PlainTemplate = plain && count > 0;
             info.Word78 = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(def.Offset + 0x78));
@@ -293,13 +300,13 @@ public sealed class TieShaderCatalog
     }
 
     /// <summary>The most common 0x3400 +0x78 among the plain classes; the smallest class of that pattern.</summary>
-    private static (ulong Tuid, uint Word78, int Length)? ChooseTemplate(List<(ulong Tuid, uint Word78, int Length)> plain, Func<ulong, byte[]> read, out string reason)
+    private static (ulong Tuid, uint Word78, int Length)? ChooseTemplate(List<(ulong Tuid, uint Word78, int Length)> plain, TieClassLayout layout, out string reason)
     {
-        reason = "no plain unlit single-LOD class in the region";
+        reason = "no plain single-LOD class in the region";
         if (plain.Count == 0) return null;
         var top = plain.GroupBy(t => t.Word78).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First();
         var pick = top.OrderBy(t => t.Length).ThenBy(t => t.Tuid).First();
-        reason = $"{plain.Count} plain unlit single-LOD classes in the region (+0x0E = 0, +0x1C = 4096, no auxiliary block, nine sections); " +
+        reason = $"{plain.Count} plain single-LOD classes in the region ({layout.Kind}, standard sections); " +
                  $"+0x78 = 0x{top.Key:X8} on {top.Count()} of them; smallest of those: {pick.Tuid:X16} ({pick.Length} bytes)";
         return pick;
     }

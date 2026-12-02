@@ -277,6 +277,7 @@ public sealed class ImportModelModal : Modal
         if (ImGui.Checkbox(LM.Get("GUI_ImportModel_Lightmapped"), ref lit)) { row.Lightmapped = lit; _buildDirty = true; }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(LM.Get("GUI_ImportModel_LightmappedTip"));
+        if (!_session.Catalog.Layout.Overlays) { row.Overlay = null; return; }
         ImGui.SameLine();
         bool overlay = row.Overlay != null;
         if (ImGui.Checkbox(LM.Get("GUI_ImportModel_Overlay"), ref overlay))

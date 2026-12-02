@@ -102,10 +102,10 @@ public sealed class ModelImportSession
     /// template of a request's class and mode, or named by <see cref="NewShaderRequest.TemplateTuid"/>.</summary>
     public List<ShaderTemplate> ExternalTemplates { get; } = [];
 
-    /// <summary>Adds another A Crack in Time level's templates (its level_cached.psarc); returns how many.</summary>
+    /// <summary>Adds another level's templates (its level_cached.psarc, the same game); returns how many.</summary>
     public int AddTemplatesFrom(string levelCachedPsarc)
     {
-        var list = TieShaderFactory.TemplatesFromLevel(levelCachedPsarc).Where(t => ShaderTemplates.All(o => o.Tuid != t.Tuid)).ToList();
+        var list = TieShaderFactory.TemplatesFromLevel(levelCachedPsarc, Catalog.Layout).Where(t => ShaderTemplates.All(o => o.Tuid != t.Tuid)).ToList();
         ExternalTemplates.RemoveAll(t => list.Any(n => n.Tuid == t.Tuid));
         ExternalTemplates.AddRange(list);
         return list.Count;
@@ -152,8 +152,8 @@ public sealed class ModelImportSession
         Catalog = TieShaderCatalog.Build(files, level, regionName);
     }
 
-    /// <summary>The game's Tie classes can be written (A Crack in Time).</summary>
-    public static bool Supported(LevelData? level) => level is { GameDefinition.Id: GameId.ACrackInTime };
+    /// <summary>The game's Tie classes can be written (<see cref="TieClassLayout.For(LevelData?)"/>: A Crack in Time onwards and Resistance 2).</summary>
+    public static bool Supported(LevelData? level) => TieClassLayout.For(level) != null;
 
     public bool AllMapped => Materials.Count > 0 && Materials.All(m => (m.ShaderTuid != 0 || m.NewShader != null)
         && (m.Overlay == null || m.Overlay.ShaderTuid != 0 || m.Overlay.NewShader != null));
@@ -334,7 +334,7 @@ public sealed class ModelImportSession
         Primitives = split.Primitives.Count;
         if (split.Problem != null) { Problems.Add(split.Problem); return null; }
         ulong tuid = TieClassRegistrar.FreshTuid(_files.ReadOriginal, pendingClasses, pendingShaders.Select(p => p.Tuid).Concat(shaders.Select(p => p.Tuid)));
-        var render = TieClassBuilder.Build(model, tuid, Catalog.Template.Bytes, split);
+        var render = TieClassBuilder.Build(model, tuid, Catalog.Template.Bytes, split, Catalog.Layout);
         if (render.Problem != null) { Problems.Add(render.Problem); return null; }
 
         CollisionCookResult? cook = null;

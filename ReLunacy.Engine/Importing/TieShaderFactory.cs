@@ -62,7 +62,7 @@ public sealed class NewShaderRequest
         ExpensiveMask, DetailNormal, DetailAlbedo, DetailSpecular, Emissive }.OfType<ImportImage>();
     /// <summary>The longest side among the source images.</summary>
     public int LargestSource => Images.Select(i => i.LongestSide).DefaultIfEmpty(0).Max();
-    /// <summary>ACiT +0x70: detail UVs = UV x this (retail 3 on 2750 of 2945); null keeps the template's.</summary>
+    /// <summary>Detail UVs = UV x this (<see cref="ShaderLayout.DetailTilingAt"/>; ACiT retail 3 on 2750 of 2945); null keeps the template's.</summary>
     public float? DetailTiling;
     /// <summary>The shader to clone; 0 = <see cref="TieShaderFactory.Pick"/>.</summary>
     public ulong TemplateTuid;
@@ -98,6 +98,40 @@ public sealed class NewShaderRequest
 }
 
 /// <summary>
+/// Where a game keeps the standard shader fields a clone writes (all four games: sections 0x5A00, 0x5000, 0x5D00, 0x11300, 0x5200;
+/// the same classes, render modes, feature bits and 0x5200 descriptor; measured on great_clock_a, bryce_canyon_multiplayer,
+/// polar_sea and clank_puzzles):
+///   - A Crack in Time, All 4 One, Into the Nexus, Full Frontal Assault: six slots, features at 0x5000 +0x20, 0x5D00 0x40 with texture
+///     names at +0x28; detail tiling +0x70 (ACiT) or +0x78 (QForce, 3.0 there); QForce normal maps CONTROL1 0x2AE0 (0x2AF0 on 0x8B), never 0x6AE0 (polar_sea, clank_puzzles).
+///   - Resistance 2: four slots (albedo, normal, expensive, detail) at 0x5000 +0x00, features +0x10 (mode +0x11, class +0x12, flags
+///     +0x13), detail tiling +0x68; 0x5D00 0x30: TUID, name pointer +0x08, four texture ids +0x10, four name pointers +0x20.
+/// </summary>
+public sealed class ShaderLayout
+{
+    public int Slots { get; private init; } = 6;
+    /// <summary>0x5000 offset of the feature byte (render mode +1, class +2, flags +3).</summary>
+    public int FeaturesAt { get; private init; } = 0x20;
+    public int RefsSize => 0x10 + 8 * Slots;
+    /// <summary>0x5D00 offset of the texture name pointers.</summary>
+    public int NamesAt => 0x10 + 4 * Slots;
+    public int DetailTilingAt { get; private init; } = 0x70;
+    public uint NormalControl1 { get; private init; } = 0x6AE0;
+    /// <summary>The 0x5D00 fix-ups: the shader name, then one texture name per slot.</summary>
+    public int[] Fixups => [0x08, .. Enumerable.Range(0, Slots).Select(s => NamesAt + 4 * s)];
+
+    public static readonly ShaderLayout CrackInTime = new();
+    public static readonly ShaderLayout QForce = new() { DetailTilingAt = 0x78, NormalControl1 = 0x2AE0 };
+    public static readonly ShaderLayout Resistance2 = new() { Slots = 4, FeaturesAt = 0x10, DetailTilingAt = 0x68 };
+
+    public static ShaderLayout For(TieClassLayout layout) => layout.Kind switch
+    {
+        TieClassLayout.Kinds.QForce => QForce,
+        TieClassLayout.Kinds.Resistance2 => Resistance2,
+        _ => CrackInTime,
+    };
+}
+
+/// <summary>
 /// A region shader that new shaders can be cloned from: Tie-proven (<see cref="TieShaderCatalog"/>), with the plain layout every
 /// standard shader has (A Crack in Time, PROVEN 349/349 on great_clock_a unless noted):
 ///   - sections 0x5A00, 0x5000, 0x5D00, 0x11300, 0x5200 in that order (329 of 349; the others are class 0x13 with embedded
@@ -116,6 +150,7 @@ public sealed class ShaderTemplate
 {
     public required TieShaderCandidate Candidate { get; init; }
     public required byte[] Bytes { get; init; }
+    public ShaderLayout Layout { get; init; } = ShaderLayout.CrackInTime;
     /// <summary>Local texture index per slot, -1 when the slot is unused.</summary>
     public int[] LocalIndex { get; init; } = new int[6];
     /// <summary>The 0x5200 descriptor per slot (null when unused).</summary>
@@ -136,9 +171,10 @@ public sealed class ShaderTemplate
     internal static readonly string[] SlotNames = ["albedo", "normal", "expensive", "detail", "slot 4", "slot 5"];
 
     /// <summary>The template for a shader resource, or null with why it cannot be one.</summary>
-    public static ShaderTemplate? Read(TieShaderCandidate candidate, byte[] bytes, out string? why, string? sourceLevel = null)
+    public static ShaderTemplate? Read(TieShaderCandidate candidate, byte[] bytes, out string? why, string? sourceLevel = null, ShaderLayout? layout = null)
     {
         why = null;
+        layout ??= ShaderLayout.CrackInTime;
         try
         {
             var secs = IghwRelayout.Sections(bytes);
@@ -146,18 +182,20 @@ public sealed class ShaderTemplate
             if (secs.Count != order.Length || secs.Select(s => s.Id).Zip(order).Any(p => p.First != p.Second))
             { why = "not the plain five-section layout"; return null; }
             var keys = secs[0]; var meta = secs[1]; var refs = secs[2]; var desc = secs[4];
-            if (meta.Size != 0x80 || refs.Size != 0x40 || keys.Size % 8 != 0 || desc.Size % 0x20 != 0 || keys.Size / 8 != desc.Size / 0x20)
+            if (meta.Size != 0x80 || refs.Size != layout.RefsSize || keys.Size % 8 != 0 || desc.Size % 0x20 != 0 || keys.Size / 8 != desc.Size / 0x20)
             { why = "unexpected section sizes"; return null; }
             int fileLength = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(0x10));
             int fixCount = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(0x14));
             var fix = Enumerable.Range(0, fixCount).Select(i => BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(fileLength + 4 * i)) - refs.Offset).ToArray();
-            if (!fix.SequenceEqual(new[] { 0x08, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C })) { why = "unexpected fix-ups"; return null; }
-            byte cls = bytes[meta.Offset + 0x22], flags = bytes[meta.Offset + 0x23];
+            if (!fix.SequenceEqual(layout.Fixups)) { why = "unexpected fix-ups"; return null; }
+            int f = meta.Offset + layout.FeaturesAt;
+            byte cls = bytes[f + 2], flags = bytes[f + 3];
             if (ShaderClasses.Find(cls) is not { Creatable: true } || (flags & 0x20) != 0) { why = $"shader class 0x{cls:X2} is not creatable"; return null; }
             int textures = keys.Size / 8;
             var local = new int[6];
+            Array.Fill(local, -1);
             var descriptors = new byte[6][];
-            for (int s = 0; s < 6; s++)
+            for (int s = 0; s < layout.Slots; s++)
             {
                 local[s] = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(meta.Offset + 4 * s));
                 if (local[s] >= textures) { why = "a slot index is out of range"; return null; }
@@ -166,8 +204,8 @@ public sealed class ShaderTemplate
             if (local[0] < 0) { why = "no albedo slot"; return null; }
             return new ShaderTemplate
             {
-                Candidate = candidate, Bytes = bytes, LocalIndex = local, Descriptors = descriptors, SourceLevel = sourceLevel,
-                Features = bytes[meta.Offset + 0x20], RenderMode = bytes[meta.Offset + 0x21], Flags = flags, Class = cls,
+                Candidate = candidate, Bytes = bytes, LocalIndex = local, Descriptors = descriptors, SourceLevel = sourceLevel, Layout = layout,
+                Features = bytes[f], RenderMode = bytes[f + 1], Flags = flags, Class = cls,
             };
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException)
@@ -208,13 +246,13 @@ public sealed record ShaderTextureBinding(ulong Tuid, string Name, ImportTexture
 /// (<see cref="ShaderClasses.DefaultSampler"/>); a slot it does not fill is unused. Feature bits follow the slots, as on every
 /// retail standard shader: normal map 0x08 (parallax 0x01 only with a normal map and an expensive texture), expensive 0x04,
 /// detail 0x10. CONTROL1: albedo 0xA9E4 opaque / 0xAAE4 alpha, normal 0x6AE0, expensive <see cref="ShaderClasses.ExpensiveControl1"/>,
-/// detail 0xAAE4. A Crack in Time only.
+/// detail 0xAAE4 (<see cref="ShaderLayout"/> per game).
 /// </summary>
 public static class TieShaderFactory
 {
     /// <summary>Null when new shaders can be written for the level, else why not.</summary>
-    public static string? Problem(LevelData? level) => level is { GameDefinition.Id: GameId.ACrackInTime }
-        ? null : "new shaders can only be made for A Crack in Time levels";
+    public static string? Problem(LevelData? level) => TieClassLayout.For(level) != null
+        ? null : "new shaders can not be made for this game";
 
     /// <summary>The catalog's shaders that can be cloned: Tie-proven, plain layout, a creatable class; unlit ones first, then the most used.</summary>
     public static List<ShaderTemplate> Templates(FileManager files, TieShaderCatalog catalog) =>
@@ -238,19 +276,21 @@ public static class TieShaderFactory
         {
             if (!c.TieProven || !c.HasTemplate || !where.TryGetValue(c.Tuid, out var at)) continue;
             if (at.Offset < 0 || at.Length <= 0 || at.Offset + at.Length > shaders.Length) continue;
-            if (ShaderTemplate.Read(c, shaders.AsSpan(at.Offset, at.Length).ToArray(), out _, sourceLevel) is { } t) list.Add(t);
+            if (ShaderTemplate.Read(c, shaders.AsSpan(at.Offset, at.Length).ToArray(), out _, sourceLevel, ShaderLayout.For(catalog.Layout)) is { } t) list.Add(t);
         }
         return [.. list.OrderBy(t => t.Candidate.Lightmapped).ThenByDescending(t => t.Candidate.TiePrimitives)];
     }
 
     /// <summary>
-    /// Templates from another A Crack in Time level (its level_cached.psarc). Safe to clone across levels for the standard class
+    /// Templates from another level of the same game (its level_cached.psarc; <paramref name="layout"/> is the game's). Safe to clone across levels for the standard class
     /// (INFERRED, layout): a standard shader points at nothing outside itself but its texture ids, which the clone replaces; +0x40
     /// picks one of the placement's four cubes and +0x48 (program base) is 0 on all 2945 standard shaders. The same shader TUID ships
     /// in several levels with the same record. The candidate values (feature mask, fades, density) come from that level's Ties.
     /// </summary>
-    public static List<ShaderTemplate> TemplatesFromLevel(string levelCachedPsarc)
+    public static List<ShaderTemplate> TemplatesFromLevel(string levelCachedPsarc, TieClassLayout? layout = null)
     {
+        layout ??= TieClassLayout.CrackInTime;
+        var shaderLayout = ShaderLayout.For(layout);
         using var archive = new LibreFios.PSARC(File.OpenRead(levelCachedPsarc));
         byte[]? Read(string name)
         {
@@ -259,7 +299,15 @@ public static class TieShaderFactory
             using var buffer = archive.OpenFile(path);
             return buffer.Data.ToArray();
         }
-        byte[]? lookup = Read("assetlookup.dat"), ties = Read("ties.dat"), region = Read("default/region.dat");
+        // The first region when there is no "default" (All 4 One, Into the Nexus).
+        string? regionPath = archive.Paths.FirstOrDefault(p => p.EndsWith("/default/region.dat", StringComparison.OrdinalIgnoreCase))
+            ?? archive.Paths.Where(p => p.EndsWith("/region.dat", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+        byte[]? lookup = Read("assetlookup.dat"), ties = Read("ties.dat"), region = regionPath == null ? null : ReadPath(regionPath);
+        byte[] ReadPath(string path)
+        {
+            using var buffer = archive.OpenFile(path);
+            return buffer.Data.ToArray();
+        }
         if (lookup == null || ties == null || region == null) return [];
         var tieSection = IghwRelayout.Find(IghwRelayout.Sections(lookup), 0x1D300);
         if (tieSection == null) return [];
@@ -285,21 +333,21 @@ public static class TieShaderFactory
                 ulong tuid = BinaryPrimitives.ReadUInt64BigEndian(lookup.AsSpan(o));
                 int at = BinaryPrimitives.ReadInt32BigEndian(lookup.AsSpan(o + 8)), length = BinaryPrimitives.ReadInt32BigEndian(lookup.AsSpan(o + 12));
                 if (at < 0 || length <= 0 || at + length > shaders.Length) continue;
-                if (ShaderNames(shaders.AsSpan(at, length).ToArray()) is { } names) labels[tuid] = names;
+                if (ShaderNames(shaders.AsSpan(at, length).ToArray(), shaderLayout) is { } names) labels[tuid] = names;
             }
         var catalog = TieShaderCatalog.Build(classes.Keys, List(0x1C300), List(0x1C100),
-            tuid => ties.AsSpan(classes[tuid].Offset, classes[tuid].Length).ToArray(), tuid => labels.TryGetValue(tuid, out var l) ? l : null);
+            tuid => ties.AsSpan(classes[tuid].Offset, classes[tuid].Length).ToArray(), tuid => labels.TryGetValue(tuid, out var l) ? l : null, layout);
         string level = Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(levelCachedPsarc))) ?? "";
         return Templates(Read, catalog, level);
     }
 
-    /// <summary>A shader resource's name and its six texture names (0x5D00 +0x08, +0x28..+0x3C); null when it has no 0x5D00.</summary>
-    private static TieShaderCatalog.ShaderLabel? ShaderNames(byte[] shader)
+    /// <summary>A shader resource's name and its texture names (0x5D00 +0x08, <see cref="ShaderLayout.NamesAt"/>); null when it has no 0x5D00.</summary>
+    private static TieShaderCatalog.ShaderLabel? ShaderNames(byte[] shader, ShaderLayout layout)
     {
         try
         {
             var refs = IghwRelayout.Find(IghwRelayout.Sections(shader), 0x5D00);
-            if (refs == null || refs.Size < 0x40) return null;
+            if (refs == null || refs.Size < layout.RefsSize) return null;
             string Text(int pointer)
             {
                 if (pointer <= 0 || pointer >= shader.Length) return "";
@@ -307,7 +355,7 @@ public static class TieShaderFactory
                 return Encoding.ASCII.GetString(shader, pointer, (end < 0 ? shader.Length : end) - pointer);
             }
             var textures = new string?[6];
-            for (int k = 0; k < 6; k++) textures[k] = Text(BinaryPrimitives.ReadInt32BigEndian(shader.AsSpan(refs.Offset + 0x28 + 4 * k)));
+            for (int k = 0; k < layout.Slots; k++) textures[k] = Text(BinaryPrimitives.ReadInt32BigEndian(shader.AsSpan(refs.Offset + layout.NamesAt + 4 * k)));
             return new TieShaderCatalog.ShaderLabel(Text(BinaryPrimitives.ReadInt32BigEndian(shader.AsSpan(refs.Offset + 8))), textures);
         }
         catch (InvalidDataException) { return null; }
@@ -323,6 +371,7 @@ public static class TieShaderFactory
         if (bindings != null)
             foreach (var kind in bindings.Keys)
                 if ((uint)kind <= 3) want[(int)kind] = true;
+        for (int s = templates.FirstOrDefault()?.Layout.Slots ?? 6; s < 6; s++) want[s] = false;
         return templates.Where(t => t.Class == request.Class)
             .OrderBy(t => t.RenderMode == RenderModeFor(request.Alpha) ? 0 : t.Alpha == request.Alpha ? 1 : 2)
             .ThenBy(t => t.Candidate.Lightmapped != lightmapped)
@@ -442,6 +491,8 @@ public static class TieShaderFactory
         NewShaderRequest request, bool boundExpensive, bool standalone)
     {
         byte[] src = template.Bytes;
+        var layout = template.Layout;
+        if (textures.Any(t => t.Slot >= layout.Slots)) throw new InvalidDataException($"the game's shaders have {layout.Slots} texture slots");
         var secs = IghwRelayout.Sections(src);
         var meta = IghwRelayout.Find(secs, 0x5000)!;
 
@@ -450,16 +501,17 @@ public static class TieShaderFactory
         var local = new int[6];
         Array.Fill(local, -1);
         for (int i = 0; i < textures.Count; i++) local[textures[i].Slot] = i;
-        for (int s = 0; s < 6; s++) BinaryPrimitives.WriteInt32BigEndian(m.AsSpan(4 * s), local[s]);
-        int features = m[0x20];
+        for (int s = 0; s < layout.Slots; s++) BinaryPrimitives.WriteInt32BigEndian(m.AsSpan(4 * s), local[s]);
+        int fa = layout.FeaturesAt;
+        int features = m[fa];
         features = local[1] >= 0 ? features | 0x08 : features & ~0x09;
         features = local[2] >= 0 ? (template.Uses(2) ? features : features | 0x04) : features & ~0x04;
         features = local[3] >= 0 ? features | 0x10 : features & ~0x10;
         if (local[1] < 0 || local[2] < 0) features &= ~0x01;
-        m[0x20] = (byte)features;
-        if (standalone || template.Alpha != request.Alpha) m[0x21] = RenderModeFor(request.Alpha);
-        m[0x23] = request.DoubleSided ? (byte)(m[0x23] | 0x02) : (byte)(m[0x23] & ~0x02);
-        if (request.DetailTiling is { } tiling) BinaryPrimitives.WriteSingleBigEndian(m.AsSpan(0x70), tiling);
+        m[fa] = (byte)features;
+        if (standalone || template.Alpha != request.Alpha) m[fa + 1] = RenderModeFor(request.Alpha);
+        m[fa + 3] = request.DoubleSided ? (byte)(m[fa + 3] | 0x02) : (byte)(m[fa + 3] & ~0x02);
+        if (request.DetailTiling is { } tiling) BinaryPrimitives.WriteSingleBigEndian(m.AsSpan(layout.DetailTilingAt), tiling);
 
         // 0x5A00 and 0x5200.
         var keys = new byte[8 * textures.Count];
@@ -490,7 +542,7 @@ public static class TieShaderFactory
             uint control1 = slot switch
             {
                 0 => request.Alpha == ImportAlphaMode.Opaque ? 0xA9E4u : 0xAAE4u,
-                1 => 0x6AE0u,
+                1 => layout.NormalControl1,
                 2 => ShaderClasses.ExpensiveControl1(boundExpensive || request.IsEmissive || request.ExpensiveHasImage, t.Format == 0x08),
                 3 => 0xAAE4u,
                 _ => BinaryPrimitives.ReadUInt32BigEndian(d[16..]),
@@ -505,19 +557,19 @@ public static class TieShaderFactory
         var pool = new List<byte>();
         int Add(string s) { int at = pool.Count; pool.AddRange(Encoding.ASCII.GetBytes(s)); pool.Add(0); return at; }
         int nameAt = Add(shaderName);
-        var nameAts = new int[6];
-        for (int s = 0; s < 6; s++) if (local[s] >= 0) nameAts[s] = Add(textures[local[s]].Texture.Name);
-        for (int s = 0; s < 6; s++) if (local[s] < 0) nameAts[s] = Add("");
+        var nameAts = new int[layout.Slots];
+        for (int s = 0; s < layout.Slots; s++) if (local[s] >= 0) nameAts[s] = Add(textures[local[s]].Texture.Name);
+        for (int s = 0; s < layout.Slots; s++) if (local[s] < 0) nameAts[s] = Add("");
 
         // 0x5D00.
-        var r = new byte[0x40];
+        var r = new byte[layout.RefsSize];
         BinaryPrimitives.WriteUInt64BigEndian(r, tuid);
-        for (int s = 0; s < 6; s++) BinaryPrimitives.WriteUInt32BigEndian(r.AsSpan(0x10 + 4 * s), local[s] >= 0 ? textures[local[s]].Texture.Id : 0);
+        for (int s = 0; s < layout.Slots; s++) BinaryPrimitives.WriteUInt32BigEndian(r.AsSpan(0x10 + 4 * s), local[s] >= 0 ? textures[local[s]].Texture.Id : 0);
 
-        // The seven old pointer fields are dropped and written again as new pointers into the new pool.
-        int[] fields = [0x08, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C];
+        // The old pointer fields are dropped and written again as new pointers into the new pool.
+        int[] fields = layout.Fixups;
         var pointers = new List<IghwRelayout.NewPointer> { new(0x5D00, 0x08, 0x11300, nameAt) };
-        for (int s = 0; s < 6; s++) pointers.Add(new IghwRelayout.NewPointer(0x5D00, 0x28 + 4 * s, 0x11300, nameAts[s]));
+        for (int s = 0; s < layout.Slots; s++) pointers.Add(new IghwRelayout.NewPointer(0x5D00, layout.NamesAt + 4 * s, 0x11300, nameAts[s]));
         return IghwRelayout.Relayout(src, new Dictionary<uint, byte[]>
         {
             [0x5A00] = keys,

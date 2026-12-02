@@ -37,7 +37,7 @@ Because the European date format is better, please keep date format like this: `
 - New animation support, by @Fianshoo in PRs #59 and #60.
 - New Asset Explorer (View menu): drag Mobys and Ties into the 3D view to place them. Favourites are listed first.
 - New Assets Browser (View menu) with cached thumbnails, asset references, scripts, and dedicated texture and shader viewers. Preview shaders and swap them in the Asset Viewer.
-- New model import (File > Import > Model...) turns a glTF model into a new Tie with collision in A Crack in Time. Import textures and generate shaders, with manual texture assignments available.
+- New model import (File > Import > Model...) turns a glTF model into a new Tie with collision in Resistance 2 and A Crack in Time onwards. Import textures and generate shaders, with manual texture assignments available.
 - New Create menu: volumes, paths, controllers, Pods, Areas and Scents.
 - New deletion and renaming of instances, Pods, Areas and Scents.
 - New layers and zones can be added to a level.
