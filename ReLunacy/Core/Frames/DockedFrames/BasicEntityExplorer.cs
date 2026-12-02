@@ -592,6 +592,7 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
             ImGui.SetCursorPosX(x);
             clicked = ImGui.Selectable($"##{entity.ID}_{node.Key}", selected, ImGuiSelectableFlags.AllowDoubleClick | ImGuiSelectableFlags.AllowOverlap);
         }
+        bool rowHovered = ImGui.IsItemHovered();
         if (clicked)
         {
             Click(entity, row);
@@ -618,6 +619,12 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
             ImGui.EndDragDropSource();
         }
         EntityMenu(entity, node, row);
+        // Delete on a row takes the selection out, as in the viewport (the row joins it first).
+        if (rowHovered && !ImGui.GetIO().WantTextInput && ImGui.IsKeyPressed(ImGuiKey.Delete, false))
+        {
+            if (!entity.selected) Click(entity, row);
+            Core.Placement.InstancePlacer.DeleteSelection();
+        }
         ImGui.SameLine(x);
         // A volume or a path shows the colour it is drawn in (its kind's or role's, its layer's, or the single colour).
         if (entity is EntityVolume or EntityPath)
@@ -743,6 +750,8 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
             SetVisible(Entities(_root).Where(e => !e.selected), false);
             SetVisible(selection, true);
         }
+        ImGui.Separator();
+        if (ImGui.MenuItem(LM.Get("GUI_Delete_Menu"), "Del")) Core.Placement.InstancePlacer.DeleteSelection();
         ImGui.EndPopup();
     }
 

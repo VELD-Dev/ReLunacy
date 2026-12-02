@@ -83,50 +83,62 @@ public sealed class EntityBakeLight : Entity
         return t * t * (3f - 2f * t);
     }
 
-    /// <summary>The light drawn as lines (unit X segments placed in the world, as <see cref="EntityController.MarkerEdges"/>): a
-    /// star at its position, and its reach (<paramref name="reach"/>): a point light's radius as a globe, a spot's cone to its
-    /// radius with the inner angle's ring, a directional light's arrow.</summary>
-    public IEnumerable<Matrix4x4> Edges(bool reach)
+    /// <summary>The light's marker as lines (unit X segments placed in the world, as <see cref="EntityController.MarkerEdges"/>): a
+    /// star at its position.</summary>
+    public IEnumerable<Matrix4x4> MarkerEdges()
     {
         float r = MarkerRadius;
         var centre = Transform.Translation;
         foreach (var axis in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, Vector3.Normalize(new Vector3(1, 1, 1)), Vector3.Normalize(new Vector3(-1, 1, 1)) })
             yield return Line(centre - axis * r, centre + axis * r);
+    }
+
+    /// <summary>What the light reaches, as lines: a point light's radius as a globe, a spot's cone to its radius (outer angle with
+    /// spokes, inner angle as a ring), a directional light's arrow along the way its light goes, with parallel rays.</summary>
+    public IEnumerable<Matrix4x4> ReachEdges()
+    {
+        float r = MarkerRadius;
+        var centre = Transform.Translation;
         var d = Direction;
+        var u = Vector3.Normalize(Vector3.Cross(d, MathF.Abs(d.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
+        var v = Vector3.Cross(d, u);
         switch (Kind)
         {
-            case BakeLightKind.Point when reach:
+            case BakeLightKind.Point:
                 foreach (var edge in EntityVolume.GlobeEdges(centre, Radius)) yield return edge;
                 break;
             case BakeLightKind.Spot:
-            {
-                float length = reach ? Radius : r * 4f;
-                var u = Vector3.Normalize(Vector3.Cross(d, MathF.Abs(d.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
-                var v = Vector3.Cross(d, u);
-                foreach (var (angle, spokes) in new[] { (OuterAngle, true), (InnerAngle, false) })
+                foreach (var (angle, spokes) in new[] { (OuterAngle, true), (MathF.Min(InnerAngle, OuterAngle), false) })
                 {
-                    if (!spokes && !reach) continue;
                     float a = float.DegreesToRadians(Math.Clamp(angle, 0.1f, 89.9f));
-                    var ring = centre + d * (length * MathF.Cos(a));
-                    float rr = length * MathF.Sin(a);
-                    const int segments = 24;
+                    var ring = centre + d * (Radius * MathF.Cos(a));
+                    float rr = Radius * MathF.Sin(a);
+                    const int segments = 32;
                     for (int i = 0; i < segments; i++)
                     {
                         float a0 = MathF.Tau * i / segments, a1 = MathF.Tau * (i + 1) / segments;
                         var p0 = ring + (u * MathF.Cos(a0) + v * MathF.Sin(a0)) * rr;
                         yield return Line(p0, ring + (u * MathF.Cos(a1) + v * MathF.Sin(a1)) * rr);
-                        if (spokes && i % 6 == 0) yield return Line(centre, p0);
+                        if (spokes && i % 8 == 0) yield return Line(centre, p0);
                     }
                 }
+                yield return Line(centre, centre + d * Radius);
                 break;
-            }
             case BakeLightKind.Directional:
             {
-                var tip = centre + d * r * 5f;
-                var u = Vector3.Normalize(Vector3.Cross(d, MathF.Abs(d.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
-                var v = Vector3.Cross(d, u);
+                // The arrow, and four parallel rays around it: the light comes from everywhere along this way.
+                float length = r * 8f, head = r * 1.8f;
+                var tip = centre + d * length;
                 yield return Line(centre, tip);
-                foreach (var side in new[] { u, -u, v, -v }) yield return Line(tip, tip - d * r * 1.2f + side * r * 0.6f);
+                foreach (var side in new[] { u, -u, v, -v })
+                {
+                    yield return Line(tip, tip - d * head + side * head * 0.5f);
+                    var from = centre + side * r * 2.5f;
+                    var end = from + d * length * 0.6f;
+                    yield return Line(from, end);
+                    yield return Line(end, end - d * head * 0.6f + side * head * 0.3f);
+                    yield return Line(end, end - d * head * 0.6f - side * head * 0.3f);
+                }
                 break;
             }
         }

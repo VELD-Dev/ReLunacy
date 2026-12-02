@@ -746,8 +746,9 @@ public class View3D : DockedFrame
                     }
             }
         }
-        // Bake lights (editor only): their marker always, their reach when selected.
-        if (em.renderControllers && !CollisionEditing)
+        // Bake lights (editor only): their marker and their reach (sphere, cone, arrow), in their colour, dimmer unless selected.
+        // Shown whatever the Controllers toggle; a layer's or the light's eye hides them.
+        if (!CollisionEditing)
             foreach (var region in em.Regions)
             {
                 if (!region.allowRender) continue;
@@ -755,8 +756,11 @@ public class View3D : DockedFrame
                 {
                     if (!light.allowRender) continue;
                     var colour = light.selected ? em.VolumeSelectedColor : new Vector4(Vector3.Clamp(light.Colour, new(0.25f), Vector3.One), 1f);
-                    foreach (var edge in light.Edges(light.selected))
+                    foreach (var edge in light.MarkerEdges())
                         _vkVolumes.Add((edge, colour, (uint)light.ID));
+                    var reach = light.selected ? colour : new Vector4(new Vector3(colour.X, colour.Y, colour.Z) * 0.6f, 1f);
+                    foreach (var edge in light.ReachEdges())
+                        _vkVolumes.Add((edge, reach, (uint)light.ID));
                 }
             }
         return _vkVolumes;
