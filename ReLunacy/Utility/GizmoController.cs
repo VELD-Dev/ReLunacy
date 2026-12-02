@@ -158,9 +158,10 @@ public class GizmoController
         if (pathPart != null && CurrentMode == ImGuizmoMode.Local)
             matrix = Matrix4x4.CreateFromQuaternion(pathPart.Frame()) * Matrix4x4.CreateTranslation(transform.Translation);
 
-        // In Moon space the frame is the tangent frame at the object, with no scale.
+        // In Moon space the frame is the tangent frame at the object (east, up, north), with no scale; the rotate handles turn
+        // about any of its three axes.
         bool moon = InMoonSpace && (CurrentOperation == ImGuizmoOperation.Translate || (pathPart == null && CurrentOperation == ImGuizmoOperation.Rotate));
-        var operation = moon && CurrentOperation == ImGuizmoOperation.Rotate ? ImGuizmoOperation.RotateY : CurrentOperation;
+        var operation = CurrentOperation;
         Quaternion moonFrame = default;
         if (moon)
         {
@@ -216,14 +217,21 @@ public class GizmoController
     }
 
     /// <summary>A drag in Moon space. The tangent axes carry the object over the sphere and the radial one changes its
-    /// altitude; a turn is about the radial axis. Either is one rotation about the moon's centre (which keeps every
-    /// object's up along its radius) and a radial shift, applied to the rest of the selection as well.</summary>
+    /// altitude: one rotation about the moon's centre (which keeps every object's orientation to the surface) and a radial
+    /// shift. A turn is about the object's pivot, on any axis of the tangent frame. Both apply to the rest of the selection.</summary>
     private static bool ApplyMoon(Entity entity, IReadOnlyList<Entity> others, Vector3 position, Quaternion frame, Quaternion draggedFrame, Vector3 draggedPosition, bool rotating, Vector3 axes)
     {
         var moonRotation = Quaternion.Identity;
+        var pivot = Core.Moon.MoonMode.Centre;
         float altitude = 0f;
-        if (rotating && Turned(draggedFrame, frame, out float turn))
-            moonRotation = Quaternion.CreateFromAxisAngle(Core.Moon.MoonMode.Radial(position), turn);
+        if (rotating)
+        {
+            // The world turn the gizmo made: the frame undone, then the dragged frame.
+            moonRotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(frame), draggedFrame));
+            if (moonRotation.W < 0f) moonRotation = Quaternion.Negate(moonRotation);
+            if (moonRotation.W > 1f - 1e-9f) return false;
+            pivot = position;
+        }
         else
         {
             var up = Core.Moon.MoonMode.Radial(position);
@@ -243,8 +251,7 @@ public class GizmoController
         }
         if (moonRotation.IsIdentity && altitude == 0f) return false;
 
-        var centre = Core.Moon.MoonMode.Centre;
-        var turnAbout = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateFromQuaternion(moonRotation) * Matrix4x4.CreateTranslation(centre);
+        var turnAbout = Matrix4x4.CreateTranslation(-pivot) * Matrix4x4.CreateFromQuaternion(moonRotation) * Matrix4x4.CreateTranslation(pivot);
         foreach (var target in new[] { entity }.Concat(others).Distinct())
         {
             var matrix = target is EntityVolume volume ? volume.FillMatrix : target.Transform.GetMatrix();
@@ -281,16 +288,5 @@ public class GizmoController
         float sin = axis.Length(), cos = Vector3.Dot(up, to);
         if (sin < 1e-7f) return frame;
         return Quaternion.Normalize(Quaternion.Concatenate(frame, Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, cos))));
-    }
-
-    /// <summary>The turn about the frame's own up that a rotate drag made: <paramref name="dragged"/> is the frame after
-    /// the gizmo's turn, <paramref name="frame"/> before it.</summary>
-    private static bool Turned(Quaternion dragged, Quaternion frame, out float angle)
-    {
-        // The gizmo's rotation applies in the frame, so its Y component is the turn about the radial axis.
-        var change = Quaternion.Concatenate(dragged, Quaternion.Inverse(frame));
-        if (change.W < 0f) change = Quaternion.Negate(change);
-        angle = 2f * MathF.Atan2(change.Y, change.W);
-        return MathF.Abs(angle) > 1e-6f;
     }
 }
