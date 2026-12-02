@@ -491,17 +491,19 @@ public static partial class GameplayWriter
     {
         string level = OcclusionBake.LevelName(files);
         var stored = OcclusionBake.NeverCulled(level);
-        // UFrag keys come from the loaded zones.dat: read only when a UFrag flag is set or stored.
-        bool ufragFlags = stored.Any(k => k.Kind == OcclusionObjectKind.UFrag)
-                          || regions.SelectMany(r => r.Zones).SelectMany(z => z.UFrags.Entities).OfType<EntityUFrag>().Any(u => u.NeverCulled);
-        byte[]? zonesLoaded = ufragFlags ? files.ReadOriginal("zones.dat") : null, lookupLoaded = ufragFlags ? files.ReadOriginal("assetlookup.dat") : null;
+        // Keys come from the loaded zones.dat (a loaded Tie's file TUID, a UFrag's record): read only when a flag is set or stored.
+        bool anyFlags = stored.Count > 0 || regions.SelectMany(r => r.Zones).Any(z =>
+            z.TieInstances.Entities.OfType<EntityTie>().Any(t => t.NeverCulled) || z.UFrags.Entities.OfType<EntityUFrag>().Any(u => u.NeverCulled));
+        byte[]? zonesLoaded = anyFlags ? files.ReadOriginal("zones.dat") : null, lookupLoaded = anyFlags ? files.ReadOriginal("assetlookup.dat") : null;
+        var placed = zonesLoaded != null && lookupLoaded != null ? TieAppender.PlacementTuids(zonesLoaded, lookupLoaded) : [];
         var present = new HashSet<OcclusionKey>();
         var flagged = new HashSet<OcclusionKey>();
         foreach (var zone in regions.SelectMany(r => r.Zones))
         {
             foreach (var tie in zone.TieInstances.Entities.OfType<EntityTie>())
             {
-                var key = OcclusionKey.Tie(tie.Tuid);
+                if (OcclusionBake.FileTuid(tie, placed) is not { } tuid) continue;
+                var key = OcclusionKey.Tie(tuid);
                 present.Add(key);
                 if (tie.NeverCulled) flagged.Add(key);
             }
@@ -515,7 +517,8 @@ public static partial class GameplayWriter
         }
         // Deleted Ties leave the list too.
         foreach (var region in regions)
-            foreach (var (tie, _) in region.DeletedTies) present.Add(OcclusionKey.Tie(tie.Tuid));
+            foreach (var (tie, _) in region.DeletedTies)
+                if (OcclusionBake.FileTuid(tie, placed) is { } tuid) present.Add(OcclusionKey.Tie(tuid));
         var neverCulled = new HashSet<OcclusionKey>(stored);
         neverCulled.ExceptWith(present);
         neverCulled.UnionWith(flagged);

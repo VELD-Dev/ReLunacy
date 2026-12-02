@@ -34,6 +34,8 @@ internal sealed class OcclusionViewer
         public required int[] Records;
         public required Dictionary<int, (int X, int Y, int Z)> Cells;
         public readonly Dictionary<ulong, List<byte[]>> TiesByTuid = [];
+        /// <summary>Loaded Ties' file TUIDs by record offset (OcclusionBake.FileTuid).</summary>
+        public required Dictionary<long, ulong> Placed;
         public readonly Dictionary<uint, List<byte[]>> UFragsByHash = [];
         public readonly Dictionary<uint, List<byte[]>> MobysByHash = [];
         public readonly Dictionary<int, bool[]> Hiding = [];
@@ -112,7 +114,10 @@ internal sealed class OcclusionViewer
                 centres[n++] = new Vector3((x + grid.Origin[0] + 0.5f) * grid.CellSize, (y + grid.Origin[1] + 0.5f) * grid.CellSize,
                     (z + grid.Origin[2] + 0.5f) * grid.CellSize);
             }
-            var data = new RegionData { Name = name, Objects = objects, Grid = grid, Records = records, Centres = centres, Cells = cells };
+            var files = LunaWindow.Instance.fileManager!;
+            var placed = files.ReadOriginal("zones.dat") is { } zones && files.ReadOriginal("assetlookup.dat") is { } lookup
+                ? Engine.Packing.TieAppender.PlacementTuids(zones, lookup) : [];
+            var data = new RegionData { Name = name, Objects = objects, Grid = grid, Records = records, Centres = centres, Cells = cells, Placed = placed };
             foreach (var r in objects.Tables[PlanetOcclusion.TableB])
                 (data.TiesByTuid.TryGetValue(PlanetOcclusion.Objects.Tuid(r), out var l) ? l : data.TiesByTuid[PlanetOcclusion.Objects.Tuid(r)] = []).Add(r);
             foreach (var r in objects.Tables[PlanetOcclusion.TableA])
@@ -157,7 +162,7 @@ internal sealed class OcclusionViewer
         byte[]? record = null;
         switch (e)
         {
-            case EntityTie tie when r.TiesByTuid.TryGetValue(tie.Tuid, out var list):
+            case EntityTie tie when Engine.Packing.OcclusionBake.FileTuid(tie, r.Placed) is { } tuid && r.TiesByTuid.TryGetValue(tuid, out var list):
                 var (c, rad) = WorldSphere(tie);
                 uint hash = SphereHash(c, rad);
                 record = list.Find(x => PlanetOcclusion.Objects.HashOf(x) == hash) ?? list[0];

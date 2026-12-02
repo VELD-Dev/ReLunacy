@@ -119,6 +119,12 @@ public static class OcclusionBake
         return archive != null ? Path.GetFileName(Path.GetDirectoryName(archive)) ?? "" : Path.GetFileName(files.folderPath.TrimEnd('/', '\\'));
     }
 
+    /// <summary>The TUID occlusion keys a Tie by: a loaded one's <see cref="EntityTie.Tuid"/> is its index in its zone, so its
+    /// file TUID is looked up by record offset in <paramref name="placed"/> (<see cref="TieAppender.PlacementTuids"/> of the
+    /// loaded zones.dat); one made in the editor carries its own. Null when the record is not found.</summary>
+    public static ulong? FileTuid(EntityTie tie, IReadOnlyDictionary<long, ulong> placed) =>
+        tie.New != null ? tie.Tuid : placed.TryGetValue(tie.SourceOffset, out ulong tuid) ? tuid : null;
+
     /// <summary>Whether the entity can be flagged never culled (Ties and UFrags; Mobys are matched by a hash of a sphere
     /// not found yet).</summary>
     public static bool CanNeverCull(Entity entity) => entity is EntityTie or EntityUFrag;
@@ -312,18 +318,15 @@ public static class OcclusionBake
     {
         if (files.isOld) return;
         var keys = NeverCulled(LevelName(files));
-        byte[]? zones = null, lookup = null;
+        byte[]? zones = keys.Count > 0 ? files.ReadOriginal("zones.dat") : null, lookup = keys.Count > 0 ? files.ReadOriginal("assetlookup.dat") : null;
+        var placed = zones != null && lookup != null ? TieAppender.PlacementTuids(zones, lookup) : [];
         foreach (var region in regions)
             foreach (var zone in region.Zones)
             {
-                foreach (var tie in zone.TieInstances.Entities.OfType<EntityTie>()) tie.NeverCulled = keys.Contains(OcclusionKey.Tie(tie.Tuid));
+                foreach (var tie in zone.TieInstances.Entities.OfType<EntityTie>())
+                    tie.NeverCulled = keys.Count > 0 && FileTuid(tie, placed) is { } tuid && keys.Contains(OcclusionKey.Tie(tuid));
                 foreach (var ufrag in zone.UFrags.Entities.OfType<EntityUFrag>())
-                {
-                    if (keys.Count == 0) { ufrag.NeverCulled = false; continue; }
-                    zones ??= files.ReadOriginal("zones.dat");
-                    lookup ??= files.ReadOriginal("assetlookup.dat");
                     ufrag.NeverCulled = zones != null && lookup != null && KeyOf(ufrag, zones, lookup) is { } key && keys.Contains(key);
-                }
             }
     }
 
@@ -344,6 +347,13 @@ public static class OcclusionBake
         if (files.isOld) return survey;
         byte[]? zones = files.ReadOriginal("zones.dat"), lookup = files.ReadOriginal("assetlookup.dat");
         if (zones == null || lookup == null) return survey;
+        var placed = TieAppender.PlacementTuids(zones, lookup);
+        // The sphere hash of each placement where retail put it: a few retail records do not hold their placement's sphere hash
+        // (axiom_city's boss platforms), so a placement still at its retail sphere is retail whatever its record's hash.
+        byte[] pristineZones = files.ReadPristine("zones.dat") ?? zones, pristineLookup = files.ReadPristine("assetlookup.dat") ?? lookup;
+        var retailSpheres = new Dictionary<ulong, uint>();
+        foreach (var (offset, tuid) in TieAppender.PlacementTuids(pristineZones, pristineLookup))
+            if (offset >= 0 && offset + 0x50 <= pristineZones.Length) retailSpheres[tuid] = PlanetOcclusion.Hash(pristineZones.AsSpan((int)offset + 0x40, 16));
         foreach (var region in regions.DistinctBy(r => r.RegionName))
         {
             string name = $"{region.RegionName}/collision.dat";
@@ -355,10 +365,15 @@ public static class OcclusionBake
             var nowTies = objects.Tables[PlanetOcclusion.TableB].Select(PlanetOcclusion.Objects.Tuid).ToHashSet();
             var nowUFrags = objects.Tables[PlanetOcclusion.TableA].Select(PlanetOcclusion.Objects.HashOf).ToHashSet();
             var retailTies = new HashSet<(ulong, uint)>();
+            var retailTieTuids = new HashSet<ulong>();
             var retailUFrags = new HashSet<uint>();
             if (pristine is var (po, pg) && pg.CellsKey() == cells)
             {
-                foreach (var r in po.Tables[PlanetOcclusion.TableB]) retailTies.Add((PlanetOcclusion.Objects.Tuid(r), PlanetOcclusion.Objects.HashOf(r)));
+                foreach (var r in po.Tables[PlanetOcclusion.TableB])
+                {
+                    retailTies.Add((PlanetOcclusion.Objects.Tuid(r), PlanetOcclusion.Objects.HashOf(r)));
+                    retailTieTuids.Add(PlanetOcclusion.Objects.Tuid(r));
+                }
                 foreach (var r in po.Tables[PlanetOcclusion.TableA]) retailUFrags.Add(PlanetOcclusion.Objects.HashOf(r));
             }
             var bakes = Bakes(survey.Level, region.RegionName).ToDictionary(b => b.Key);
@@ -384,7 +399,8 @@ public static class OcclusionBake
             {
                 foreach (var tie in zone.TieInstances.Entities.OfType<EntityTie>())
                 {
-                    var key = OcclusionKey.Tie(tie.Tuid);
+                    if (FileTuid(tie, placed) is not { } tuid) continue;
+                    var key = OcclusionKey.Tie(tuid);
                     if (tie.IsNew)
                     {
                         if (!ReferenceEquals(tie.New!.Region, region)) continue;
@@ -394,10 +410,12 @@ public static class OcclusionBake
                         Consider(tie, key, OcclusionObjectKind.Tie, tie.Name, Pose(m), new Vector4(Vector3.Transform(c, m), r * scale), false, [m], tie.NeverCulled);
                         continue;
                     }
-                    if (!nowTies.Contains(tie.Tuid) || ZoneWriter.TiePose(zones, tie) is not var (matrix, sphere)) continue;
+                    if (!nowTies.Contains(tuid) || ZoneWriter.TiePose(zones, tie) is not var (matrix, sphere)) continue;
                     var held = TieAppender.PlacementAt(zones, tie.SourceOffset);
-                    Consider(tie, key, OcclusionObjectKind.Tie, tie.Name, Pose(matrix), Sphere(sphere),
-                        retailTies.Contains((tie.Tuid, PlanetOcclusion.Hash(sphere))), [held, matrix], tie.NeverCulled);
+                    uint hash = PlanetOcclusion.Hash(sphere);
+                    bool retail = retailTies.Contains((tuid, hash))
+                        || retailTieTuids.Contains(tuid) && retailSpheres.TryGetValue(tuid, out uint was) && was == hash;
+                    Consider(tie, key, OcclusionObjectKind.Tie, tie.Name, Pose(matrix), Sphere(sphere), retail, [held, matrix], tie.NeverCulled);
                 }
                 foreach (var ufrag in zone.UFrags.Entities.OfType<EntityUFrag>())
                 {
