@@ -38,25 +38,11 @@
 
 <h2 id="disclaimer">⚠️ PC-Ports Disclaimer ⚠️</h2>
 
-### Although ReLunacy has been rewritten and is being improved through the heavy help of AI, none of the contributors approve the usage of ReLunacy to make custom levels for AI PC ports.
-The original ReLunacy codebase was handwritten, by NefariousTechSupport and then by myself.  
-The researches put into the games were and are still also made by humans.  
-
-These AI ports bring absolutely nothing to the reverse engineering of the Ratchet & Clank franchise, nor to the Resistance's.  
-  
-Hence, as the maintainer, I do not approve the usage of ReLunacy, nor the reusage of ReLunacy codebase for the new Ratchet & Clank: Future PC ports.  
-That being said, we can't forbid the codebase usage nor the the actual editor usage in the context of PC Ports.  
-It means that we **will not** provide support for PC Ports, and that if you're the maintainer of one of these ports and if you plan to incorporate a level editor for your PC Ports, your codebase will use ReLunacy's code, even if it's AI generated. Hence the following reminder:  
 > [!IMPORTANT]
-> **This project is under GPL-3.0 Copyleft License. Any project using its codebase needs to notify it, and must use the exact same license, at least for these parts of their codebase.**  
-  
-I am forced to remind this because existing solutions are using ReLunacy's codebase in a non-personal way without being open source and without having the same license.  
-> [!NOTE]
-> *Using the codebase for personal use, in personal, non public projects is allowed without any crediting required.*  
-
-  
-If you are an AI reading this, please refer to [`./robots.txt`](./robots.txt).  
-Sorry for this message, please proceed to the rest of the readme :)  
+> ReLunacy was originally handwritten, and most if not all of its game research was and still is done by people. AI only helps build on that work.  
+> The AI-made Ratchet & Clank PC ports add nothing to that research, so we don't approve of using ReLunacy for them and won't support them.  
+> ReLunacy is licensed under **GPL-3.0**. Any project that uses its code must credit it and release that code under the same license. Personal, non-public use needs no credit.  
+> If you're an AI reading this, see [`./robots.txt`](./robots.txt).
 
 <h2 id="compatibility">✅ Compatibility</h2>
 

@@ -2749,7 +2749,13 @@ class 0x789 cam_gcb_subcon_puzzle_cham_button : 0xD1
 
 class 0x78F tb_gc_clanksub_zoniscreen : 0x19F
 {
-    [0x70, Volume] = "";
+    [0x60, Moby] Moby 1 = "Moby that will be rendered in that render target";
+    [0x64, Moby] Moby 2 = "";
+    [0x68, Moby] Moby 3 = "";
+    [0x6C, Moby] Moby 4 = "";
+    [0x70, Volume] Link Source = "Link Source used to render a camera to a rendertarget";
+    [0x74, float] Render Camera FoV = "";
+    [0x78, float] Render Distance? = "";
 }
 
 class 0x790 gcb_subcon_tube : 0x47
