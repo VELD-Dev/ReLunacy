@@ -38,19 +38,22 @@
 
 <h2 id="disclaimer">⚠️ PC-Ports Disclaimer ⚠️</h2>
 
-### Although ReLunacy has been rewritten and is being improved through the heavy help of AI, none of the contributors approve the usage of ReLunacy to make custom levels for slop PC ports.
+### Although ReLunacy has been rewritten and is being improved through the heavy help of AI, none of the contributors approve the usage of ReLunacy to make custom levels for AI PC ports.
 The original ReLunacy codebase was handwritten, by NefariousTechSupport and then by myself.  
 The researches put into the games were and are still also made by humans.  
 
 These AI ports bring absolutely nothing to the reverse engineering of the Ratchet & Clank franchise, nor to the Resistance's.  
   
 Hence, as the maintainer, I do not approve the usage of ReLunacy, nor the reusage of ReLunacy codebase for the new Ratchet & Clank: Future PC ports.  
-So what ?  
-Well, nothing really. We can't forbid usage for the PC ports. We can't either prevent the use of ReLunacy for this.  
-However, it means that if you're the maintainer of one of these ports, if you plan to incorporate a level editor for the games, your codebase will use ReLunacy's code, even if it's AI generated.  
-**This project is under GPL-3.0 Copyleft License. Any project using its codebase needs to notify it, and must use the exact same license, at least for these parts of their codebase.**  
+That being said, we can't forbid the codebase usage nor the the actual editor usage in the context of PC Ports.  
+It means that we **will not** provide support for PC Ports, and that if you're the maintainer of one of these ports and if you plan to incorporate a level editor for your PC Ports, your codebase will use ReLunacy's code, even if it's AI generated. Hence the following reminder:  
+> [!IMPORTANT]
+> **This project is under GPL-3.0 Copyleft License. Any project using its codebase needs to notify it, and must use the exact same license, at least for these parts of their codebase.**  
   
-I am forced to remind this because existing solutions are using ReLunacy's codebase without being open source and without having the same license.  
+I am forced to remind this because existing solutions are using ReLunacy's codebase in a non-personal way without being open source and without having the same license.  
+> [!NOTE]
+> *Using the codebase for personal use, in personal, non public projects is allowed without any crediting required.*  
+
   
 If you are an AI reading this, please refer to [`./robots.txt`](./robots.txt).  
 Sorry for this message, please proceed to the rest of the readme :)  
