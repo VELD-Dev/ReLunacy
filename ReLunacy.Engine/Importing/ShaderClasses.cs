@@ -29,7 +29,7 @@ public static class ShaderClasses
     [
         new(0x00, "Standard", 2945, "albedo; normal, expensive, detail optional", "Ties 1650, Mobys 1847, UFrags 377",
             true, "All Tie materials, lit or unlit, overlay layers, glows. Sections 5A00 5000 5D00 11300 5200."),
-        new(0x04, "Render target", 6, "none or albedo", "Mobys 6", false, "Off-screen and holovision screens; +0x23 0x20."),
+        new(0x04, "Render target", 6, "none or albedo", "Mobys 6", false, "Off-screen and holovision screens; tint holds width, height, target."),
         new(0x05, "Fur fins", 5, "albedo", "Mobys 5", false, "Fur fin cards, render mode 6."),
         new(0x0C, "Fur shells", 7, "albedo, normal", "Mobys 7", false, "Shell fur; +0x38 is the shell count."),
         new(0x0E, "Foliage", 6, "albedo, normal, expensive, detail", "none of Ties, Mobys, UFrags", false, "Tree leaves; float +0x40."),

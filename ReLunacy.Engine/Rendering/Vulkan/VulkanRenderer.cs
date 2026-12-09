@@ -993,6 +993,8 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
         // needs one image to bind; a neutral 1x1 white stands in instead of failing the whole renderer.
         if (!materials.Any(m => (m.Albedo ?? m.Normal ?? m.Props ?? m.LightColour ?? m.LightDir) != null))
             _fallbackTexture = CreateFallbackTexture(graphicsDevice);
+        if (materials.Any(IsRenderTargetMaterial))
+            _renderTargetPlaceholder = CreateRenderTargetPlaceholder(graphicsDevice);
         CreateDescriptors(materials);
         CreateWaterMasks(graphicsDevice, waterMasks ?? []);
         long tDescriptors = vsw.ElapsedMilliseconds - vt0; vt0 = vsw.ElapsedMilliseconds;
@@ -1310,7 +1312,7 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
         for (int i = 0; i < nMat; i++)
         {
             var m = materials[i];
-            v[0] = ViewFor(m.Albedo); v[1] = ViewFor(m.Normal); v[2] = ViewFor(m.Props);
+            v[0] = ViewFor(IsRenderTargetMaterial(m) ? _renderTargetPlaceholder : m.Albedo); v[1] = ViewFor(m.Normal); v[2] = ViewFor(m.Props);
             v[3] = ViewFor(m.LightColour); v[4] = ViewFor(m.LightDir);
             v[5] = ViewFor(m.Detail); v[6] = ViewFor(m.AuxiliaryA); v[7] = ViewFor(m.AuxiliaryB);
             v[8] = ViewFor(m.Albedo2); v[9] = ViewFor(m.Normal2); v[10] = ViewFor(m.Props2);
@@ -1818,6 +1820,31 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
     }
 
     private Texture? _fallbackTexture;
+    private Texture? _renderTargetPlaceholder;
+
+    /// <summary>Class 0x04 draws an off-screen target the game renders at runtime (its tint fields hold the target's
+    /// width, height and index); the level ships no image for it, at most a blank white one.</summary>
+    private static bool IsRenderTargetMaterial(VkMaterialDesc m) => m.IsNewEngine && m.ShaderClass == 0x04;
+
+    /// <summary>Stands in for a render target: a dark screen with a faint grid.</summary>
+    private static Texture CreateRenderTargetPlaceholder(GraphicsDevice gd)
+    {
+        const int size = 64;
+        var pixels = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                bool line = x % 16 == 0 || y % 16 == 0;
+                bool border = x < 2 || y < 2 || x >= size - 2 || y >= size - 2;
+                int o = (y * size + x) * 4;
+                (pixels[o], pixels[o + 1], pixels[o + 2]) = border ? ((byte)90, (byte)110, (byte)130)
+                    : line ? ((byte)45, (byte)60, (byte)75) : ((byte)18, (byte)24, (byte)32);
+                pixels[o + 3] = 255;
+            }
+        var tex = gd.ResourceFactory.CreateTexture(TextureDescription.Texture2D(size, size, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
+        gd.UpdateTexture(tex, pixels, 0, 0, 0, size, size, 1, 0, 0);
+        return tex;
+    }
 
     private static Texture CreateFallbackTexture(GraphicsDevice gd)
     {
@@ -2843,6 +2870,7 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
         _api.vkDestroyDescriptorPool(_descPool);
         if (_ownsEnvCube) _envCube.Dispose();
         _fallbackTexture?.Dispose();
+        _renderTargetPlaceholder?.Dispose();
         _api.vkDestroyDescriptorSetLayout(_matSetLayout);
         _api.vkDestroyDescriptorSetLayout(_descLayout);
         _api.vkDestroyDescriptorSetLayout(_resolveSetLayout);
