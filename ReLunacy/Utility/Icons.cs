@@ -45,6 +45,7 @@ public static class Icons
     // Level assets (the editor's domain)
     public const string Cube = "\uf1b2";  // mobys
     public const string Cubes = "\uf1b3";  // ties
+    public const string Ghost = "\uf6e2";  // meshless objects
     public const string Image = "\uf03e";  // textures
     public const string Palette = "\uf53f";  // shaders / materials
     public const string VectorSquare = "\uf5cb";  // volumes

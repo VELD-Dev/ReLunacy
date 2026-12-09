@@ -18,3 +18,4 @@ All billboard icons used are from [flaticon.com](https://www.flaticon.com).
 - CarSpawner icon by [**Magnific**](https://www.flaticon.com/authors/magnific)
 - SpaceAsteroidField icon by [**Magnific**](https://www.flaticon.com/authors/magnific)
 - SpaceAttackController icon by [**Magnific**](https://www.flaticon.com/authors/magnific)
+- MeshlessObject icon by [**Magnific**](https://www.flaticon.com/authors/magnific)

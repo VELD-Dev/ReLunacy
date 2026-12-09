@@ -21,6 +21,8 @@ public class EntityManager : IDisposable
     public bool renderCameras = true;
     public bool renderControllers = true;
     public bool renderPaths = true;
+    /// <summary>Billboards on the Mobys and Ties that have no meshes.</summary>
+    public bool renderMeshless = true;
 
     /// <summary>Bumped whenever an entity's own visibility (<see cref="Entity.allowRender"/>) is changed, for the
     /// overlays built from the visible ones (paths, navmesh). Meshes and volumes read the flag every frame.</summary>

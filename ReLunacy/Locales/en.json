@@ -1307,6 +1307,7 @@
         "GUI_Gizmo_SnapHelp": "Snap to a step.",
         "GUI_Gizmo_SnapStep": "Snap step.",
         "GUI_Viewport_Controllers": "Controllers: show controller placements.",
+        "GUI_Viewport_Meshless": "Meshless objects: show Mobys and Ties that have no mesh.",
         "GUI_Viewport_IconSize": "Controller icon size",
         "GUI_Viewport_IconSizeValue": "Icon size: %.1fx",
         "GUI_Viewport_PovLabel": "{0}  ·  FOV {1}°  ·  Esc: back  ·  Right-drag: fly from here",

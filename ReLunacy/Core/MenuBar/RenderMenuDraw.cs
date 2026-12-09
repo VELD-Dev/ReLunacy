@@ -26,6 +26,7 @@ internal static class RenderMenuDraw
         settings.RenderVolumes = em.renderVolumes;
         settings.HideCameras = !em.renderCameras;
         settings.HideControllers = !em.renderControllers;
+        settings.HideMeshless = !em.renderMeshless;
         settings.HidePaths = !em.renderPaths;
         settings.RenderNavmesh = em.renderNavmesh;
         settings.RenderCollision = em.renderCollision;

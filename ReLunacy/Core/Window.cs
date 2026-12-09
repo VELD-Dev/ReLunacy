@@ -282,6 +282,7 @@ public class LunaWindow : IDisposable
         em.renderVolumes = EditorSettings.RenderVolumes;
         em.renderCameras = !EditorSettings.HideCameras;
         em.renderControllers = !EditorSettings.HideControllers;
+        em.renderMeshless = !EditorSettings.HideMeshless;
         em.renderPaths = !EditorSettings.HidePaths;
         em.renderNavmesh = EditorSettings.RenderNavmesh;
         // The RSX shaders only apply while lit (see View3D, which keeps this in step afterwards); set

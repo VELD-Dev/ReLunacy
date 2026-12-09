@@ -19,6 +19,9 @@ public class EntityTie : Entity
 
     public RenderModel? Model { get; private set; }
 
+    /// <summary>The class has no meshes (collision only): the viewport marks it with a billboard.</summary>
+    public bool IsMeshless => BaseTie.Meshes.Count == 0;
+
     /// <summary>The placement's matrix as the file stores it, before the decompose into
     /// <see cref="Entity.Transform"/> (which does not rebuild a mirrored placement exactly). A Tie's
     /// collision instance carries this same matrix, which is how the two are matched.</summary>

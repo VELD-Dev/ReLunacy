@@ -14,6 +14,9 @@ public class EntityMoby : Entity
     public override string Name { get; protected set; }
     public RenderModel[]? Models { get; private set; }
 
+    /// <summary>The class has no meshes (a controller or collision-only Moby): the viewport marks it with a billboard.</summary>
+    public bool IsMeshless => BaseMoby.Bangles.All(b => b.Meshes.Count == 0);
+
     /// <summary>Lazily created on first use - most Mobys never play an animation in the 3D View, so
     /// there is no reason for every instance to carry one. See EntityManager.PlayingMobyAnimations
     /// for the per-frame update/GPU-push loop that drives this once playback starts.</summary>

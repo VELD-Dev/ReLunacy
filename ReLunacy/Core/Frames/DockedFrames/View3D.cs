@@ -252,6 +252,7 @@ public class View3D : DockedFrame
         float volumeAnchor = overlay.LastButtonLeft;
         changed |= overlay.ToggleButton(Icons.Camera, ref em.renderCameras, LM.Get("GUI_Viewport_Cameras"));
         changed |= overlay.ToggleButton(Icons.Gear, ref em.renderControllers, LM.Get("GUI_Viewport_Controllers"));
+        changed |= overlay.ToggleButton(Icons.Ghost, ref em.renderMeshless, LM.Get("GUI_Viewport_Meshless"));
         overlay.ToggleButton(Icons.Image, ref showIconControls, LM.Get("GUI_Viewport_IconSize"));
         float iconAnchor = overlay.LastButtonLeft;
         changed |= overlay.ToggleButton(Icons.BezierCurve, ref em.renderPaths, LM.Get("GUI_Viewport_Paths"));
@@ -744,6 +745,27 @@ public class View3D : DockedFrame
                         foreach (var edge in c.MarkerEdges())
                             _vkVolumes.Add((edge, colour, (uint)c.ID));
                     }
+            }
+        }
+        // Mobys and Ties with no meshes: the MeshlessObject icon, so they can be seen and clicked.
+        int meshlessIcon = Engine.Rendering.ControllerIcons.IconNamed("MeshlessObject");
+        if (em.renderMeshless && meshlessIcon >= 0 && !CollisionEditing)
+        {
+            Matrix4x4.Invert(Camera.GetView(), out var facing);
+            var scale = Matrix4x4.CreateScale(1.2f * Program.Settings.ControllerIconScale * EntityController.MarkerRadius);
+            void Add(Engine.Scene.Entity e) => _vkControllerIcons.Add((scale * (facing with { Translation = e.Transform.Translation }),
+                meshlessIcon, e.selected ? em.VolumeSelectedColor with { W = 0.5f } : default(Vector4), (uint)e.ID));
+            foreach (var region in em.Regions)
+            {
+                if (!region.allowRender) continue;
+                if (em.renderMobys)
+                    foreach (var e in region.MobyInstances.Entities)
+                        if (e is Engine.Scene.EntityMoby { allowRender: true, IsMeshless: true }) Add(e);
+                if (em.renderTies)
+                    foreach (var zone in region.Zones)
+                        if (zone.allowRender)
+                            foreach (var e in zone.TieInstances.Entities)
+                                if (e is Engine.Scene.EntityTie { allowRender: true, IsMeshless: true }) Add(e);
             }
         }
         // Bake lights (editor only): their marker and their reach (sphere, cone, arrow), in their colour, dimmer unless selected.

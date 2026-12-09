@@ -70,6 +70,7 @@ public class EditorSettings
     // Inverted so a settings file from before the cameras (and the other controllers) existed shows them.
     public bool HideCameras;
     public bool HideControllers;
+    public bool HideMeshless;
     // The hierarchy's Group by switch.
     public HierarchyGroupBy HierarchyGroupBy;
     public bool HidePaths;
