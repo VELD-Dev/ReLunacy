@@ -12,7 +12,7 @@ namespace ReLunacy.Core.Placement;
 /// <summary>Which asset family a dragged asset is from. UFrags are not placeable.</summary>
 public enum PlaceableKind { Moby, Tie }
 
-/// <summary>What the Asset Explorer drags: an asset class by kind and id.</summary>
+/// <summary>What the Objects Library drags: an asset class by kind and id.</summary>
 public readonly record struct DraggedAsset(PlaceableKind Kind, ulong Id);
 
 /// <summary>
@@ -86,6 +86,52 @@ public static class InstancePlacer
         var entity = region.CreateController(template, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
         Commit(region, entity, "GUI_Undo_Create");
         return entity;
+    }
+
+    /// <summary>The region's Clue class of that name (ClueFallToDeath or FallToDeath), else of that number; null when it has none.</summary>
+    public static ClassOption? ClueClass(EntityRegion region, string name, uint cls)
+    {
+        var options = region.ClueClassOptions();
+        return options.FirstOrDefault(o => o.ClassName is { } n && (n.Equals(name, StringComparison.OrdinalIgnoreCase)
+                   || n.Equals("Clue" + name, StringComparison.OrdinalIgnoreCase)))
+               ?? options.FirstOrDefault(o => o.Class == cls);
+    }
+
+    /// <summary>A box volume with a new Clue of <paramref name="option"/>, as one undo step.</summary>
+    public static Entity? CreateClue(ClassOption option, Vector3 position, Quaternion? rotation = null)
+    {
+        if (!Available || TargetRegion() is not { } region) return null;
+        var volume = region.CreateVolume(VolumeShape.Box, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
+        region.Add(volume);
+        region.SetClueClass(volume, option);
+        CommitAdded(region, [volume], "GUI_Undo_Create");
+        return volume;
+    }
+
+    /// <summary>The region's first controller of the class, the one a new one copies.</summary>
+    public static GameplayController? ControllerTemplate(EntityRegion region, uint cls) =>
+        region.Controllers.FirstOrDefault(c => c.Class == cls && c.Settings.Length >= 4);
+
+    /// <summary>A controller of <paramref name="template"/>'s class with a new box volume it names at the word the template
+    /// names its own (else <paramref name="fallbackOffset"/>), both at <paramref name="position"/>, as one undo step.
+    /// The volume takes the shape and size of the template's.</summary>
+    public static Entity? CreateControllerWithVolume(GameplayController template, int fallbackOffset, Vector3 position, Quaternion? rotation = null)
+    {
+        if (!Available || TargetRegion() is not { } region) return null;
+        ushort? layer = region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity);
+        var link = template.References.FirstOrDefault(r => r.Kind == "Volume" && !r.InList);
+        var model = link == null ? null : region.Volumes.Entities.OfType<EntityVolume>().FirstOrDefault(v => v.BaseVolume.Index == link.Index);
+        var volume = region.CreateVolume(model?.BaseVolume.Shape ?? VolumeShape.Box, position, rotation, layer);
+        if (model != null) volume.SetScale(model.scale);
+        var controller = region.CreateController(template, position, rotation, layer);
+        int offset = link?.Offset ?? fallbackOffset;
+        controller.Controller.References = [.. controller.Controller.References.Where(r => r.Offset != offset),
+            new ClueReference(offset, "Volume", volume.Name, volume.BaseVolume.Index)];
+        region.Add(volume);
+        region.Add(controller);
+        region.SyncHandles();
+        CommitAdded(region, [controller, volume], "GUI_Undo_Create");
+        return controller;
     }
 
     /// <summary>A bake light (editor only, kept in the project) at <paramref name="position"/>, in the layer of the selection;
@@ -345,20 +391,27 @@ public static class InstancePlacer
     private static void Commit(EntityRegion region, Entity entity, string label)
     {
         region.Add(entity);
-        AfterChange([entity]);
-        SelectionManager.Singleton.Select(entity);
+        CommitAdded(region, [entity], label);
+    }
+
+    /// <summary>Selects the first of instances just added and records the step that takes them all out again.</summary>
+    private static void CommitAdded(EntityRegion region, IReadOnlyList<Entity> entities, string label)
+    {
+        AfterChange(entities);
+        SelectionManager.Singleton.Select(entities[0]);
         UndoManager.Singleton.Push(LM.Get(label),
             () =>
             {
-                region.Remove(entity);
-                AfterChange([entity]);
-                if (entity.selected) SelectionManager.Singleton.Deselect();
+                foreach (var entity in entities) region.Remove(entity);
+                AfterChange(entities);
+                if (entities.Any(e => e.selected)) SelectionManager.Singleton.Deselect();
             },
             () =>
             {
-                region.Add(entity);
-                AfterChange([entity]);
-                SelectionManager.Singleton.Select(entity);
+                foreach (var entity in entities) region.Add(entity);
+                if (entities.Count > 1) region.SyncHandles();
+                AfterChange(entities);
+                SelectionManager.Singleton.Select(entities[0]);
             });
     }
 

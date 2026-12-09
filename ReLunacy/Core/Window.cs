@@ -991,7 +991,7 @@ if (IsSpaceSector) ToolsMenuDraw.MoonSpace();
             ViewMenuDraw.ShowAssetsBrowser();
             ViewMenuDraw.ShowReferenceViewer();
             ViewMenuDraw.ShowAssetViewer();
-            ViewMenuDraw.ShowAssetExplorer();
+            ViewMenuDraw.ShowObjectsLibrary();
             ViewMenuDraw.ShowTextureExplorer();
             ViewMenuDraw.ShowCubemapViewer();
             ViewMenuDraw.ShowShaderBrowser();
@@ -1076,7 +1076,17 @@ if (IsSpaceSector) ToolsMenuDraw.MoonSpace();
         {
             var root = ImGuiP.DockBuilderGetNode(DockspaceId);
             if (root.Handle != null && root.CentralNode.Handle != null)
+            {
                 targetId = root.CentralNode.ID;
+                // A side panel splits the central node; the central side keeps the 3D view and the central flag.
+                if (frame is DockedFrame { DefaultDockSide: var side and not ImGuiDir.None })
+                {
+                    uint sideId, centralId;
+                    ImGuiP.DockBuilderSplitNode(targetId, side, 0.22f, &sideId, &centralId);
+                    ImGuiP.DockBuilderFinish(DockspaceId);
+                    targetId = sideId;
+                }
+            }
         }
 
         if (targetId != 0)

@@ -65,6 +65,12 @@ public static class Icons
     public const string Fire = "\uf06d";  // effects
     public const string Globe = "\uf0ac";  // sector boundary
     public const string Plane = "\uf072";  // fly height
+    public const string Flag = "\uf024";  // Clues
+    public const string Skull = "\uf54c";  // death Clues
+    public const string WandSparkles = "\ue2ca";  // FX controllers
+    public const string Smog = "\uf75f";  // fog
+    public const string LocationDot = "\uf3c5";  // location volumes
+    public const string Bolt = "\uf0e7";  // quick access
 
     // Lighting
     public const string Lightbulb = "\uf0eb";

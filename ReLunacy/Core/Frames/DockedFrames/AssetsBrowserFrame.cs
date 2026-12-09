@@ -573,8 +573,8 @@ public sealed class AssetsBrowserFrame : DockedFrame
 
         if (placeable && entry.Kind is AssetKind.Moby or AssetKind.Tie && ImGui.BeginDragDropSource(ImGuiDragDropFlags.None))
         {
-            var payload = new AssetExplorerFrame.Payload { Kind = (int)(entry.Kind == AssetKind.Tie ? PlaceableKind.Tie : PlaceableKind.Moby), Id = entry.Id };
-            unsafe { ImGui.SetDragDropPayload(InstancePlacer.PayloadType, &payload, (nuint)sizeof(AssetExplorerFrame.Payload)); }
+            var payload = new ObjectsLibraryFrame.Payload { Kind = (int)(entry.Kind == AssetKind.Tie ? PlaceableKind.Tie : PlaceableKind.Moby), Id = entry.Id };
+            unsafe { ImGui.SetDragDropPayload(InstancePlacer.PayloadType, &payload, (nuint)sizeof(ObjectsLibraryFrame.Payload)); }
             ImGui.TextUnformatted(entry.Name);
             ImGui.EndDragDropSource();
         }
@@ -841,7 +841,7 @@ public sealed class AssetsBrowserFrame : DockedFrame
 
     private static string GameKey => LunaWindow.Instance.Level?.GameDefinition?.Id.ToString() ?? "unknown";
 
-    /// <summary>The Asset Explorer's keys for Mobys and Ties, so favourites carry over; the kind's name for the rest.</summary>
+    /// <summary>The Objects Library's keys for Mobys and Ties, so favourites carry over; the kind's name for the rest.</summary>
     private static string FavouriteKey(AssetKey key) => key.Kind switch
     {
         AssetKind.Moby => $"M:{key.Id:X}",

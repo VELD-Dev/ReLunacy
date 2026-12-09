@@ -217,10 +217,18 @@ public static class DockspaceLayoutManager
         var inspector = FindWindow(windowNames, "Inspector", "Properties");
         var console = FindWindow(windowNames, "Console", "Log", "Output");
         var assetViewer = FindWindow(windowNames, "Asset");
+        var objectsLibrary = FindWindow(windowNames, "Objects Library");
         var textureExplorer = FindWindow(windowNames, "Texture");
         var shaderExplorer = FindWindow(windowNames, "Shader");
         var profiler = FindWindow(windowNames, "Profiler");
 
+        // Left of the 3D View: the Objects Library, to drag from into it.
+        if (objectsLibrary != null)
+        {
+            uint leftId;
+            ImGuiP.DockBuilderSplitNode(centerId, ImGuiDir.Left, 0.22f, &leftId, &centerId);
+            ImGuiP.DockBuilderDockWindow(objectsLibrary, leftId);
+        }
         // Center: 3D View plus every other asset-browsing frame stacked as tabs alongside it.
         if (view3d != null) ImGuiP.DockBuilderDockWindow(view3d, centerId);
         if (assetViewer != null) ImGuiP.DockBuilderDockWindow(assetViewer, centerId);

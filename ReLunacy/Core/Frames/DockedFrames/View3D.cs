@@ -1142,13 +1142,15 @@ public class View3D : DockedFrame
     /// <summary>An asset dragged over the image: shown where it would land, and placed there when released.</summary>
     private void HandleAssetDrop()
     {
-        if (_viewport.Drop is not { } drop || drop.Data.Length < Marshal.SizeOf<AssetExplorerFrame.Payload>()) return;
-        var payload = MemoryMarshal.Read<AssetExplorerFrame.Payload>(drop.Data);
+        if (_viewport.Drop is not { } drop || drop.Data.Length < Marshal.SizeOf<ObjectsLibraryFrame.Payload>()) return;
+        var payload = MemoryMarshal.Read<ObjectsLibraryFrame.Payload>(drop.Data);
+        bool builtIn = payload.Kind == ObjectsLibraryFrame.BuiltInKind;
         var asset = new DraggedAsset((PlaceableKind)payload.Kind, payload.Id);
         var point = PlacementPoint(_viewport.MousePos);
         if (drop.Released)
         {
-            InstancePlacer.PlaceNew(asset, point, MoonRotation(point));
+            if (builtIn) ObjectsLibraryFrame.Create((ObjectsLibraryFrame.BuiltIn)payload.Id, this, point);
+            else InstancePlacer.PlaceNew(asset, point, MoonRotation(point));
             return;
         }
 
@@ -1159,7 +1161,13 @@ public class View3D : DockedFrame
         var screen = _viewport.ScreenPos + new Vector2((clip.X / clip.W * 0.5f + 0.5f) * size.X, (0.5f - clip.Y / clip.W * 0.5f) * size.Y);
         var drawList = ImGui.GetWindowDrawList();
         uint colour = ImGui.ColorConvertFloat4ToU32(Program.Settings.SelectionOutlineColor);
-        if (AssetThumbnails.Singleton.Get(asset.Kind == PlaceableKind.Tie, asset.Id) is { } thumbnail)
+        if (builtIn)
+        {
+            var half = new Vector2(20f);
+            ObjectsLibraryFrame.DrawGlyph(drawList, ObjectsLibraryFrame.BuiltInIcon((ObjectsLibraryFrame.BuiltIn)payload.Id),
+                screen - half - new Vector2(0f, 30f), screen + half - new Vector2(0f, 30f), colour);
+        }
+        else if (AssetThumbnails.Singleton.Get(asset.Kind == PlaceableKind.Tie, asset.Id) is { } thumbnail)
         {
             var half = new Vector2(40f, 0f);
             drawList.AddImage(thumbnail, screen - half - new Vector2(0f, 80f), screen + half - new Vector2(0f, 0f));

@@ -118,16 +118,16 @@ internal static class ViewMenuDraw
     }
 
     /// <summary>The level's Moby and Tie classes as 3D thumbnails, dragged into the 3D view to place them.</summary>
-    internal static void ShowAssetExplorer()
+    internal static void ShowObjectsLibrary()
     {
-        bool frameAlreadyOpen = LunaWindow.Instance.IsAnyFrameOpened<AssetExplorerFrame>();
-        if (!ImGui.MenuItem(LM.Get("GUI_Frame_AssetExplorer"), "", frameAlreadyOpen, true))
+        bool frameAlreadyOpen = LunaWindow.Instance.IsAnyFrameOpened<ObjectsLibraryFrame>();
+        if (!ImGui.MenuItem(LM.Get("GUI_Frame_ObjectsLibrary"), "", frameAlreadyOpen, true))
             return;
 
         if (frameAlreadyOpen)
-            LunaWindow.Instance.TryCloseFirstFrame<AssetExplorerFrame>();
+            LunaWindow.Instance.TryCloseFirstFrame<ObjectsLibraryFrame>();
         else
-            LunaWindow.Instance.AddFrame(new AssetExplorerFrame());
+            LunaWindow.Instance.AddFrame(new ObjectsLibraryFrame());
     }
 
     internal static void ShowTextureExplorer()
@@ -340,11 +340,11 @@ internal static class ViewMenuDraw
                 window.AddFrame(assetViewer);
                 return assetViewer;
 
-            case nameof(AssetExplorerFrame):
-                if (window.IsAnyFrameOpened<AssetExplorerFrame>()) return window.GetFirstFrame<AssetExplorerFrame>();
-                var assetExplorer = new AssetExplorerFrame();
-                window.AddFrame(assetExplorer);
-                return assetExplorer;
+            case nameof(ObjectsLibraryFrame):
+                if (window.IsAnyFrameOpened<ObjectsLibraryFrame>()) return window.GetFirstFrame<ObjectsLibraryFrame>();
+                var objectsLibrary = new ObjectsLibraryFrame();
+                window.AddFrame(objectsLibrary);
+                return objectsLibrary;
 
             case nameof(AssetsBrowserFrame):
                 if (window.IsAnyFrameOpened<AssetsBrowserFrame>()) return window.GetFirstFrame<AssetsBrowserFrame>();
