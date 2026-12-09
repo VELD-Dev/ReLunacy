@@ -60,7 +60,7 @@ public static class LevelWaterView
                         var w = water.Surface;
                         ulong reflection = w.CubeSet == 0 ? waterCube
                             : w.ReflectionCubeTuid != 0 ? w.ReflectionCubeTuid : defaultCube;
-                        list.Add(new WaterDraw(w.Corner, w.Size, w.Colour, w.Absorption, w.TessellationLevel,
+                        list.Add(new WaterDraw(w.Corner, w.Size, w.Colour, w.Absorption, w.Param40 > 0f ? w.Param40 : 1f,
                             (uint)water.ID, reflection, w.ClipMask?.Id ?? 0));
                     }
                 }

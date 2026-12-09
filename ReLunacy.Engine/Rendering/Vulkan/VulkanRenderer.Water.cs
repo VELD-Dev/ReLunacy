@@ -7,7 +7,7 @@ namespace ReLunacy.Engine.Rendering.Vulkan;
 
 /// <summary>A water body to draw: zone 0x6641 (Assets.Water.WaterSurface) as the view hands it over. <paramref name="PickId"/>
 /// is the entity id the pick pass writes for it (Scene.EntityWater), NoHit for none.</summary>
-public readonly record struct WaterDraw(Vector3 Corner, Vector2 Size, Vector3 Colour, float Absorption, int Tessellation,
+public readonly record struct WaterDraw(Vector3 Corner, Vector2 Size, Vector3 Colour, float Absorption, float WaveScale,
     uint PickId = uint.MaxValue, ulong ReflectionCube = 0, ulong ClipMask = 0);
 
 /// <summary>A VerticalFogController to draw: its volume's matrix (the unit box, +-1 on each axis, as the game
@@ -19,8 +19,11 @@ public readonly record struct VerticalFogDraw(Matrix4x4 Box, Vector3 Colour);
 /// scene's depth (a copy taken with the scene colour copy, see CopySceneDepth), so they know how much of a view ray
 /// lies under the water or in the fog.
 ///
-/// Water (zone 0x6641): the editor uses an indexed grid with ambient waves and optional impulses.
-/// ACIT's SPU generates its own mesh batches each frame. When available, the ACIT fragment programs
+/// Water (zone 0x6641): the editor uses world-spaced grid tiles with ambient waves and optional impulses.
+/// ACIT's SPU deforms a camera-centred grid each frame: 38 levels from 128-unit spacing, every other level turned
+/// 45 degrees and the spacing halving every two levels (0x00671540, 0x00673878). Its waves come from 32x32 FFT
+/// tiles, and record +0x40 scales the vertex program's height decode (VP 762F91709EA1D26B, c[45]).
+/// The tiles here refine with camera distance in the same way, and +0x40 scales the wave height. When available, the ACIT fragment programs
 /// handle absorption and reflections. Absorption of 100 or more selects the opaque program.
 ///
 /// Vertical fog (A Crack in Time VerticalFogController 0x472): the game's Init (0x00349D14) keeps the four corners
@@ -44,10 +47,19 @@ layout(location = 1) out vec3 fNormal;
 layout(location = 2) flat out mat4 fInverse;
 // Three preview waves (direction XZ, wavelength, speed). The ACIT SPU uses spectral bands.
 const vec4 W[3] = vec4[3](vec4(0.8, 0.6, 7.0, 1.6), vec4(-0.45, 0.89, 3.9, 1.1), vec4(0.2, -0.98, 2.3, 0.8));
+const int TILE = " + WaterTileCellsGlsl + @";
+// Waves shorter than a few grid cells alias, so they fade out where the tiles coarsen.
+float resolved(float wavelength, vec3 p) {
+    float spacing = max(distance(p, uCamera.xyz) * " + WaterSpacingPerDistanceGlsl + @", " + WaterMinSpacingGlsl + @");
+    return smoothstep(4.0, 8.0, wavelength / spacing);
+}
 void main() {
-    int n = int(uCorner.w);
-    vec2 f = vec2(gl_VertexIndex % (n + 1), gl_VertexIndex / (n + 1)) / float(n);
-    vec3 w = vec3(uCorner.x + f.x * uSize.x, uCorner.y, uCorner.z + f.y * uSize.y);
+    // uCorner.w = tile size, uMotion.w / uClip.w = tile corner X / Z. The tile is clamped to the record.
+    vec2 cell = vec2(gl_VertexIndex % (TILE + 1), gl_VertexIndex / (TILE + 1)) / float(TILE);
+    vec2 xz = clamp(vec2(uMotion.w, uClip.w) + cell * uCorner.w, uCorner.xz, uCorner.xz + uSize.xy);
+    vec2 f = (xz - uCorner.xz) / uSize.xy;
+    vec3 w = vec3(xz.x, uCorner.y, xz.y);
+    vec3 rest = w;
     // Fade the waves out at the rim so the surface meets its banks.
     float rim = clamp(min(min(f.x, 1.0 - f.x) * uSize.x, min(f.y, 1.0 - f.y) * uSize.y) * 0.5, 0.0, 1.0);
     float amplitude = uSize.w * rim;
@@ -57,7 +69,7 @@ void main() {
         // ACIT 0x675518: gravity and capillary dispersion in radians per second.
         float omega = uMotion.x > 0.5 ? sqrt(kw * (9.80665 + 0.0000728811865 * kw * kw)) : W[i].w * kw;
         float phase = dot(W[i].xy, w.xz) * kw + uSize.z * omega;
-        float a = amplitude / float(i + 1);
+        float a = amplitude / float(i + 1) * resolved(W[i].z, rest);
         w.y += a * sin(phase);
         slope += W[i].xy * (a * kw * cos(phase));
     }
@@ -69,7 +81,7 @@ void main() {
         const float omega = sqrt(k * (9.80665 + 0.0000728811865 * k * k));
         const float groupSpeed = (9.80665 + 3.0 * 0.0000728811865 * k * k) / (2.0 * omega);
         float travel = radius - ripple.z * groupSpeed;
-        float envelope = ripple.w * rim * exp(-1.5 * travel * travel - 0.85 * ripple.z);
+        float envelope = ripple.w * rim * resolved(6.2831853 / k, rest) * exp(-1.5 * travel * travel - 0.85 * ripple.z);
         float phase = k * radius - omega * ripple.z;
         w.y += envelope * cos(phase);
         slope += offset / max(radius, 1e-4) * envelope * (-k * sin(phase) - 3.0 * travel * cos(phase));
@@ -303,8 +315,15 @@ void main() {
     /// <summary>The vertical fogs to draw this frame. Set by the view before <see cref="Frame"/>.</summary>
     public IReadOnlyList<VerticalFogDraw> VerticalFogs { get; set; } = [];
 
-    /// <summary>Height of the editor's water waves; 0 holds the water flat.</summary>
+    /// <summary>Height of the editor's water waves at a record +0x40 of 1; 0 holds the water flat.</summary>
     public float WaterWaveHeight { get; set; } = 0.12f;
+
+    // Grid tiles: TILE x TILE cells, split until a cell is no wider than the camera distance x this, down to the minimum.
+    private const int WaterTileCells = 32;
+    private const float WaterSpacingPerDistance = 0.015f, WaterMinSpacing = 0.25f;
+    private const string WaterTileCellsGlsl = "32", WaterSpacingPerDistanceGlsl = "0.015", WaterMinSpacingGlsl = "0.25";
+    private const int WaterMaxTiles = 2048;
+    private readonly List<Vector3> _waterTiles = [];
 
     private const int WaterRippleCount = 2;
     private const float WaterRippleLifetime = 4f;
@@ -511,11 +530,13 @@ void main() {
 
     private bool WaterWanted => (Waters.Count > 0 || VerticalFogs.Count > 0) && _sceneDepthImage.Handle != 0;
 
-    private bool WaterInFrustum(in WaterDraw water)
+    private bool WaterInFrustum(in WaterDraw water) => WaterInFrustum(water.Corner, water.Size, water.WaveScale);
+
+    private bool WaterInFrustum(Vector3 corner, Vector2 size, float waveScale)
     {
         if (!_frustumCulling) return true;
-        var extent = new Vector3(water.Size.X * 0.5f, MathF.Abs(WaterWaveHeight) * 2f + 0.75f, water.Size.Y * 0.5f);
-        Vector3 centre = water.Corner + new Vector3(extent.X, 0f, extent.Z);
+        var extent = new Vector3(size.X * 0.5f, MathF.Abs(WaterWaveHeight * waveScale) * 2f + 0.75f, size.Y * 0.5f);
+        Vector3 centre = corner + new Vector3(extent.X, 0f, extent.Z);
         foreach (Vector4 plane in _planes)
         {
             var normal = new Vector3(plane.X, plane.Y, plane.Z);
@@ -538,6 +559,37 @@ void main() {
                 closest = fromCorner.Y;
         }
         return closest is > -4f and < 0f;
+    }
+
+    /// <summary>Fills <see cref="_waterTiles"/> (corner X, corner Z, size) with the visible square tiles covering a
+    /// record, each split while its cells are coarser than the camera distance asks for.</summary>
+    private void CollectWaterTiles(in WaterDraw water)
+    {
+        _waterTiles.Clear();
+        float root = MathF.Max(water.Size.X, water.Size.Y);
+        if (root > 0f) AddWaterTiles(water, water.Corner.X, water.Corner.Z, root);
+    }
+
+    private void AddWaterTiles(in WaterDraw water, float x, float z, float size)
+    {
+        if (_waterTiles.Count >= WaterMaxTiles) return;
+        // The part of the tile inside the record.
+        float x0 = MathF.Max(x, water.Corner.X), z0 = MathF.Max(z, water.Corner.Z);
+        float x1 = MathF.Min(x + size, water.Corner.X + water.Size.X), z1 = MathF.Min(z + size, water.Corner.Z + water.Size.Y);
+        if (x1 <= x0 || z1 <= z0) return;
+        if (!WaterInFrustum(new Vector3(x0, water.Corner.Y, z0), new Vector2(x1 - x0, z1 - z0), water.WaveScale)) return;
+        var nearest = new Vector3(Math.Clamp(_cameraPosition.X, x0, x1), water.Corner.Y, Math.Clamp(_cameraPosition.Z, z0, z1));
+        float wanted = MathF.Max(Vector3.Distance(nearest, _cameraPosition) * WaterSpacingPerDistance, WaterMinSpacing);
+        if (size / WaterTileCells <= wanted)
+        {
+            _waterTiles.Add(new Vector3(x, z, size));
+            return;
+        }
+        float half = size * 0.5f;
+        AddWaterTiles(water, x, z, half);
+        AddWaterTiles(water, x + half, z, half);
+        AddWaterTiles(water, x, z + half, half);
+        AddWaterTiles(water, x + half, z + half, half);
     }
 
     private VkBuffer WaterIndexBuffer(int cells)
@@ -593,7 +645,7 @@ void main() {
         {
             VkPipeline bound = default;
             VkDescriptorSet boundSet = default;
-            int boundCells = 0;
+            bool indicesBound = false;
             bool cameraUnderwater = _standardShaders?.IsCrackInTime == true && CameraJustUnderWater();
             foreach (var w in Waters)
             {
@@ -617,15 +669,14 @@ void main() {
                     _api.vkCmdBindDescriptorSets(_cmd, VkPipelineBindPoint.Graphics, _waterLayout, 0, 2, sets, 0, null);
                     boundSet = sets[0];
                 }
-                // Preview density. The retail SPU supplies its own per-batch index count at 0x674B90.
-                int n = 1 << Math.Clamp(w.Tessellation - 10, 3, 7);
-                if (boundCells != n)
+                CollectWaterTiles(w);
+                if (_waterTiles.Count == 0) continue;
+                if (!indicesBound)
                 {
-                    _api.vkCmdBindIndexBuffer(_cmd, WaterIndexBuffer(n), 0, VkIndexType.Uint16);
-                    boundCells = n;
+                    _api.vkCmdBindIndexBuffer(_cmd, WaterIndexBuffer(WaterTileCells), 0, VkIndexType.Uint16);
+                    indicesBound = true;
                 }
-                pc[0] = new Vector4(w.Corner, n);
-                pc[1] = new Vector4(w.Size, time, WaterWaveHeight);
+                pc[1] = new Vector4(w.Size, time, WaterWaveHeight * w.WaveScale);
                 pc[2] = new Vector4(w.Colour, w.Absorption);
                 // The generic shader needs the opacity mode. Each RSX program already has that baked in.
                 pc[3] = new Vector4(_cameraPosition, (useRetail ? !_ownsEnvCube : opaque) ? 1f : 0f);
@@ -639,9 +690,14 @@ void main() {
                         pc[6 + count++] = new Vector4(r.Position, time - r.Start, r.Height);
                     if (count == 0) _waterRipples.Remove(w.PickId);
                 }
-                pc[4] = new Vector4(_standardShaders?.IsCrackInTime == true ? 1f : 0f, count, cameraUnderwater ? 1f : 0f, 0f);
-                _api.vkCmdPushConstants(_cmd, _waterLayout, VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment, 0, 128, pc);
-                _api.vkCmdDrawIndexed(_cmd, (uint)(n * n * 6), 1, 0, 0, 0);
+                foreach (var tile in _waterTiles)
+                {
+                    pc[0] = new Vector4(w.Corner, tile.Z);
+                    pc[4] = new Vector4(_standardShaders?.IsCrackInTime == true ? 1f : 0f, count, cameraUnderwater ? 1f : 0f, tile.X);
+                    pc[5] = new Vector4(clip, tile.Y);
+                    _api.vkCmdPushConstants(_cmd, _waterLayout, VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment, 0, 128, pc);
+                    _api.vkCmdDrawIndexed(_cmd, WaterTileCells * WaterTileCells * 6, 1, 0, 0, 0);
+                }
             }
         }
     }
