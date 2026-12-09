@@ -46,6 +46,9 @@ public sealed unsafe partial class VulkanRenderer
     // units 4 / 14) and the unbaked one lit by the placement's prelight. k = the key's use bits.
     private const int RouteTodBaked = 6, RouteTodPrelit = 7;
     private const int RouteAcitBaked = 8, RouteAcitBakedTranslucent = 9;
+    // A Crack in Time's class-0x13 bundles (no 0x33003): the lightmapped program reads the ACIT
+    // lightmapped interpolants (k = 7) and groups 0..3, plus 11 = clock, 12 = switches, 13 = gameplay colours.
+    private const int RouteAcitEmbedded = 10, RouteAcitEmbeddedTranslucent = 11;
 
     /// <summary>Tools of Destruction's Tie shaders for the level being drawn (set by AssetManager), or null.</summary>
     public static Loading.Shaders.TodTieShaders? TodShaders { get; set; }
@@ -296,10 +299,17 @@ public sealed unsafe partial class VulkanRenderer
             }
             if (materials[mat].ShaderBundle is { Variants.Count: > 0 } bundle)
             {
-                // ACIT's selector-less bundles have their own patch group and vertex input layout.
-                // They are available for inspection, while draws use the generic material shader.
+                // ACIT's selector-less bundles: only the lightmapped program's layout is known
+                // (RouteAcitEmbedded); the probe and prelit draws keep the generic material shader.
                 if (!bundle.HasSelectorSection)
+                {
+                    if (InstanceRoute(i, mat, instanceLights[i]) != RouteBaked)
+                        continue;
+                    bool blendedDraw = (int)materials[mat].GameRenderMode is not (0 or 4 or 5);
+                    _instRsx[i] = SetFor(bundle.Variants[BundleVariant(bundle.Variants.Count, RouteBaked)],
+                        blendedDraw ? RouteAcitEmbeddedTranslucent : RouteAcitEmbedded, 7);
                     continue;
+                }
                 int route = InstanceRoute(i, mat, instanceLights[i]);
                 if (route < 0)
                     continue;
@@ -552,13 +562,14 @@ public sealed unsafe partial class VulkanRenderer
         string tail = generic[LitFragCommon.Length..].Replace("shade(c, a);", "shadeRetail(c, a);");
         // The EBOOT's opaque shaders (no fog group) write the glow mask to alpha and leave fog out: the
         // editor takes coverage from the albedo and fogs their output itself (RSX_OPAQUE_PROGRAM).
-        bool acit = route is RouteAcitBaked or RouteAcitBakedTranslucent;
-        bool opaqueShader = route == RouteAcitBaked || (!acit && route >= RouteStdLightmapped && !shader.Groups.Contains(0));
+        bool embedded = route is RouteAcitEmbedded or RouteAcitEmbeddedTranslucent;
+        bool acit = embedded || route is RouteAcitBaked or RouteAcitBakedTranslucent;
+        bool opaqueShader = route is RouteAcitBaked or RouteAcitEmbedded || (!acit && route >= RouteStdLightmapped && !shader.Groups.Contains(0));
         // The EBOOT's two-layer shaders read the blend mask on unit 12 and the second material on 8..11.
         bool twoLayer = route >= RouteStdLightmapped && shader.TextureUnits.Contains(12);
         head = head.Replace("#version 450",
             $"#version 450\n#define RSX_ROUTE {route}\n#define RSX_K {k}\n#define RSX_BLENDED {(blended ? 1 : 0)}" +
-            $"\n#define RSX_ACIT {(acit ? 1 : 0)}" +
+            $"\n#define RSX_ACIT {(acit ? 1 : 0)}\n#define RSX_ACIT_EMBEDDED {(embedded ? 1 : 0)}" +
             $"\n#define RSX_OPAQUE_PROGRAM {(opaqueShader ? 1 : 0)}\n#define RSX_TWO_LAYER {(twoLayer ? 1 : 0)}" +
             $"\n#define RSX_DEBUG {Environment.GetEnvironmentVariable("RELUNACY_RSX_DEBUG") ?? "0"}");
         return head + RetailLibraryGlsl + shader.Body + RetailShadeGlsl + tail;
@@ -880,7 +891,7 @@ void rsxSetup() {
     TEX4 = vec4(t, c4x); TEX5 = vec4(b, detailWeight); TEX6 = vec4(lts, 0.0);
 #endif
 #endif
-#if RSX_ROUTE == 9
+#if RSX_ROUTE == 9 || RSX_ROUTE == 11
     // The blended ACIT programs receive fog weight in TEX1.w and fog colour in group 0.rgb.
     TEX1.w = uNewEngineFog.y > 0.5 ? newEngineFog().w :
         clamp(min(viewDepth * uFogScale + uFogBias, uFogAmount), 0.0, 1.0) * min(uFogEnabled, 1.0);
@@ -1065,6 +1076,14 @@ void rsxSetup() {
     G11 = il.secondTint;
     G12 = il.secondParallax;
     G13 = vec4(il.secondParallax.z, 0.0, 0.0, 0.0);
+#endif
+#if RSX_ACIT_EMBEDDED
+    // Read off the programs: .x of 11 scrolls the layer UVs (krell river, apogee falls), 12 gates
+    // cube / parallax / detail / blended output as group 16 does elsewhere, 13 holds the weapon
+    // paint colours (four packed 24-bit RGB). The clock's unit and wrap are INFERRED.
+    G11 = vec4(mod(uSceneTime, 400.0), 0.0, 0.0, 1.0);
+    G12 = G16;
+    G13 = il.gameplay;
 #endif
 #endif
     rsxCubeSlot = int(uMat5.x + 0.5);
