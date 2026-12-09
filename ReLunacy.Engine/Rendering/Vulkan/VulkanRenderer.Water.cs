@@ -22,7 +22,7 @@ public readonly record struct VerticalFogDraw(Matrix4x4 Box, Vector3 Colour);
 /// Water (zone 0x6641): the editor uses world-spaced grid tiles with ambient waves and optional impulses.
 /// ACIT's SPU deforms a camera-centred grid each frame: 38 levels from 128-unit spacing, every other level turned
 /// 45 degrees and the spacing halving every two levels (0x00671540, 0x00673878). Its waves come from 32x32 FFT
-/// tiles, and record +0x40 scales the vertex program's height decode (VP 762F91709EA1D26B, c[45]).
+/// tiles, one octave per level, and record +0x40 scales the vertex program's height decode (VP 762F91709EA1D26B, c[45]).
 /// The tiles here refine with camera distance in the same way, and +0x40 scales the wave height. When available, the ACIT fragment programs
 /// handle absorption and reflections. Absorption of 100 or more selects the opaque program.
 ///
@@ -45,8 +45,13 @@ layout(push_constant) uniform PC {
 layout(location = 0) out vec3 fWorld;
 layout(location = 1) out vec3 fNormal;
 layout(location = 2) flat out mat4 fInverse;
-// Three preview waves (direction XZ, wavelength, speed). The ACIT SPU uses spectral bands.
-const vec4 W[3] = vec4[3](vec4(0.8, 0.6, 7.0, 1.6), vec4(-0.45, 0.89, 3.9, 1.1), vec4(0.2, -0.98, 2.3, 0.8));
+// ACIT's spectrum: each FFT level holds one octave (0x675698 seeds only bins 8..15 of its 32x32 tile, with a random
+// amplitude and phase byte each), levels step by sqrt 2, and the SPU scales level n by 2^(-n/2) (igR2O 0x93A0), so
+// amplitude follows wavelength with no wind direction. A few seeded waves stand in for each level's bins.
+const int LEVELS = 8;
+const int PER_LEVEL = 3;
+const float LONGEST = 6.0;
+float hash(float n) { return fract(sin(n * 12.9898 + 78.233) * 43758.5453); }
 const int TILE = " + WaterTileCellsGlsl + @";
 // Waves shorter than a few grid cells alias, so they fade out where the tiles coarsen.
 float resolved(float wavelength, vec3 p) {
@@ -64,14 +69,19 @@ void main() {
     float rim = clamp(min(min(f.x, 1.0 - f.x) * uSize.x, min(f.y, 1.0 - f.y) * uSize.y) * 0.5, 0.0, 1.0);
     float amplitude = uSize.w * rim;
     vec2 slope = vec2(0.0);
-    for (int i = 0; i < 3; i++) {
-        float kw = 6.2831853 / W[i].z;
+    for (int i = 0; i < LEVELS * PER_LEVEL; i++) {
+        float n = float(i / PER_LEVEL);
+        // A bin's wavelength lies between half and all of its level's longest one.
+        float wavelength = LONGEST * exp2(-0.5 * n) * mix(0.5, 1.0, hash(float(i)));
+        float angle = 6.2831853 * hash(float(i) + 0.31);
+        vec2 dir = vec2(cos(angle), sin(angle));
+        float kw = 6.2831853 / wavelength;
         // ACIT 0x675518: gravity and capillary dispersion in radians per second.
-        float omega = uMotion.x > 0.5 ? sqrt(kw * (9.80665 + 0.0000728811865 * kw * kw)) : W[i].w * kw;
-        float phase = dot(W[i].xy, w.xz) * kw + uSize.z * omega;
-        float a = amplitude / float(i + 1) * resolved(W[i].z, rest);
+        float omega = sqrt(kw * (9.80665 + 0.0000728811865 * kw * kw));
+        float phase = dot(dir, w.xz) * kw + uSize.z * omega + 6.2831853 * hash(float(i) + 0.67);
+        float a = amplitude * (wavelength / LONGEST) * hash(float(i) + 0.13) * resolved(wavelength, rest);
         w.y += a * sin(phase);
-        slope += W[i].xy * (a * kw * cos(phase));
+        slope += dir * (a * kw * cos(phase));
     }
     for (int i = 0; i < int(uMotion.y); i++) {
         vec4 ripple = uRipples[i]; // centre XZ, elapsed seconds, height
