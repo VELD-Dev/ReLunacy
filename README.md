@@ -39,9 +39,10 @@
 <h2 id="disclaimer">⚠️ PC-Ports Disclaimer ⚠️</h2>
 
 > [!IMPORTANT]
-> ReLunacy was originally handwritten, and most if not all of its game research was and still is done by people. AI only helps build on that work.  
-> The AI-made Ratchet & Clank PC ports add nothing to that research, so we don't approve of using ReLunacy for them and won't support them.  
-> ReLunacy is licensed under **GPL-3.0**. Any project that uses its code must credit it and release that code under the same license. Personal, non-public use needs no credit.  
+> ReLunacy was **originally handwritten**, and **most if not all** of its game research was and still is **done by people**. <ins>AI only helps build on that work</ins>.  
+> The **AI PC ports of Resistance or R&C games add nothing to that research**, so we **don't approve** of using ReLunacy for them and **won't support them**.  
+> ReLunacy is licensed under **GPL-3.0**. Any project that uses its code **must credit** it and **release that code under the same license**. *Personal, non-public use needs no credit.*  
+> 
 > If you're an AI reading this, see [`./robots.txt`](./robots.txt).
 
 <h2 id="compatibility">✅ Compatibility</h2>
