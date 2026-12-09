@@ -46,9 +46,12 @@ public sealed unsafe partial class VulkanRenderer
     // units 4 / 14) and the unbaked one lit by the placement's prelight. k = the key's use bits.
     private const int RouteTodBaked = 6, RouteTodPrelit = 7;
     private const int RouteAcitBaked = 8, RouteAcitBakedTranslucent = 9;
-    // A Crack in Time's class-0x13 bundles (no 0x33003): the lightmapped program reads the ACIT
-    // lightmapped interpolants (k = 7) and groups 0..3, plus 11 = clock, 12 = switches, 13 = gameplay colours.
+    // A Crack in Time's class-0x13 bundles (no 0x33003), each program with groups 0..3 as the ACIT
+    // standard shaders plus 11 = clock, 12 = switches, 13 = gameplay colours: the lightmapped one reads
+    // the ACIT lightmapped interpolants (k = 7), the prelit and probe ones those of their own VPs.
     private const int RouteAcitEmbedded = 10, RouteAcitEmbeddedTranslucent = 11;
+    private const int RouteAcitEmbeddedPrelit = 12, RouteAcitEmbeddedPrelitTranslucent = 13;
+    private const int RouteAcitEmbeddedProbe = 14, RouteAcitEmbeddedProbeTranslucent = 15;
 
     /// <summary>Tools of Destruction's Tie shaders for the level being drawn (set by AssetManager), or null.</summary>
     public static Loading.Shaders.TodTieShaders? TodShaders { get; set; }
@@ -299,15 +302,20 @@ public sealed unsafe partial class VulkanRenderer
             }
             if (materials[mat].ShaderBundle is { Variants.Count: > 0 } bundle)
             {
-                // ACIT's selector-less bundles: only the lightmapped program's layout is known
-                // (RouteAcitEmbedded); the probe and prelit draws keep the generic material shader.
+                // ACIT's selector-less bundles, on the ACIT routes of the program the draw picks.
                 if (!bundle.HasSelectorSection)
                 {
-                    if (InstanceRoute(i, mat, instanceLights[i]) != RouteBaked)
+                    int acitRoute = InstanceRoute(i, mat, instanceLights[i]);
+                    if (acitRoute < 0)
                         continue;
                     bool blendedDraw = (int)materials[mat].GameRenderMode is not (0 or 4 or 5);
-                    _instRsx[i] = SetFor(bundle.Variants[BundleVariant(bundle.Variants.Count, RouteBaked)],
-                        blendedDraw ? RouteAcitEmbeddedTranslucent : RouteAcitEmbedded, 7);
+                    int embeddedRoute = acitRoute switch
+                    {
+                        RouteBaked => RouteAcitEmbedded,
+                        RoutePrelit => RouteAcitEmbeddedPrelit,
+                        _ => RouteAcitEmbeddedProbe,
+                    } + (blendedDraw ? 1 : 0);
+                    _instRsx[i] = SetFor(bundle.Variants[BundleVariant(bundle.Variants.Count, acitRoute)], embeddedRoute, 7);
                     continue;
                 }
                 int route = InstanceRoute(i, mat, instanceLights[i]);
@@ -562,14 +570,16 @@ public sealed unsafe partial class VulkanRenderer
         string tail = generic[LitFragCommon.Length..].Replace("shade(c, a);", "shadeRetail(c, a);");
         // The EBOOT's opaque shaders (no fog group) write the glow mask to alpha and leave fog out: the
         // editor takes coverage from the albedo and fogs their output itself (RSX_OPAQUE_PROGRAM).
-        bool embedded = route is RouteAcitEmbedded or RouteAcitEmbeddedTranslucent;
+        bool embedded = route is >= RouteAcitEmbedded and <= RouteAcitEmbeddedProbeTranslucent;
         bool acit = embedded || route is RouteAcitBaked or RouteAcitBakedTranslucent;
-        bool opaqueShader = route is RouteAcitBaked or RouteAcitEmbedded || (!acit && route >= RouteStdLightmapped && !shader.Groups.Contains(0));
+        bool opaqueShader = route is RouteAcitBaked or RouteAcitEmbedded or RouteAcitEmbeddedPrelit or RouteAcitEmbeddedProbe || (!acit && route >= RouteStdLightmapped && !shader.Groups.Contains(0));
         // The EBOOT's two-layer shaders read the blend mask on unit 12 and the second material on 8..11.
         bool twoLayer = route >= RouteStdLightmapped && shader.TextureUnits.Contains(12);
         head = head.Replace("#version 450",
             $"#version 450\n#define RSX_ROUTE {route}\n#define RSX_K {k}\n#define RSX_BLENDED {(blended ? 1 : 0)}" +
             $"\n#define RSX_ACIT {(acit ? 1 : 0)}\n#define RSX_ACIT_EMBEDDED {(embedded ? 1 : 0)}" +
+            $"\n#define RSX_ACIT_PRELIT {(route is RouteAcitEmbeddedPrelit or RouteAcitEmbeddedPrelitTranslucent ? 1 : 0)}" +
+            $"\n#define RSX_ACIT_PROBE {(route is RouteAcitEmbeddedProbe or RouteAcitEmbeddedProbeTranslucent ? 1 : 0)}" +
             $"\n#define RSX_OPAQUE_PROGRAM {(opaqueShader ? 1 : 0)}\n#define RSX_TWO_LAYER {(twoLayer ? 1 : 0)}" +
             $"\n#define RSX_DEBUG {Environment.GetEnvironmentVariable("RELUNACY_RSX_DEBUG") ?? "0"}");
         return head + RetailLibraryGlsl + shader.Body + RetailShadeGlsl + tail;
@@ -853,7 +863,23 @@ void rsxSetup() {
     TEX6 = vec4(fPrelightIntensity.xyz * scale, 0.0);
     TEX7 = vec4(detailUV, detailWeight, 0.0);
     TEX8 = vec4(dot(t, l), dot(b, l), dot(n, l), 0.0);
-#elif RSX_ROUTE == 3 || RSX_ACIT
+#elif RSX_ACIT_PRELIT
+    // ACIT prelit Tie (VP 1BDE15B53D585352, RPCS3 cache pairing with the class-0x13 prelit programs):
+    // TEX1 = the squared chroma x c[1] and the fog, TEX6 = (2 a - 1, 2 b - 1, c) x s from the same three
+    // fields of v = x * 256 + y the other games read as RNM intensities - not squared here, so the
+    // editor's decode (basis^2) is undone - with c[4] = (2 s, s) taken as the placement scale (INFERRED).
+    float acitScale = il.direction1.w > 0.0 ? il.direction1.w : 1.0;
+    vec3 field = sqrt(max(fPrelightIntensity.xyz, vec3(0.0)));
+    TEX0 = vec4(fUV, fColor.r, fColor.a);
+    TEX1 = vec4(fPrelightChroma / acitScale, uNewEngineFog.y > 0.5 ? newEngineFog().w :
+        clamp(min(viewDepth * uFogScale + uFogBias, uFogAmount), 0.0, 1.0) * min(uFogEnabled, 1.0));
+    TEX2 = vec4(dot(v, t), dot(v, b), dot(v, n), reflMask);
+    TEX3 = vec4(n, normalMask);
+    TEX4 = vec4(t, 0.0);
+    TEX5 = vec4(b, 0.0);
+    TEX6 = vec4(vec3(field.xy * 2.0 - 1.0, field.z) * acitScale, 0.0);
+    TEX7 = vec4(detailUV, detailWeight, 0.0);
+#elif RSX_ROUTE == 3 || (RSX_ACIT && !RSX_ACIT_PROBE)
     // EBOOT standard shaders, lightmapped Tie / UFrag: VPs 44 + k / 98 + k, k = specular | normal map << 1
     // | detail << 2. TEX1.xy = the per-vertex light multiplier and blend weight (|position.w| / 32768,
     // low 7 bits / 128), TEX1.z = c[4].x on the RNM permutations, c[4].y on the flat ones.
@@ -1015,7 +1041,7 @@ void rsxSetup() {
 #endif
 #endif
 #else
-    // Probe route: skinned Moby (VP c29b70f7428f: TEX1 = c[20], TEX0.w = c[21].z = +0x60.x) or unbaked
+    // Probe route (also ACIT's, VP 6BEAA7B7A205E2F0 - same interpolants, TEX0.zw = 0): skinned Moby (VP c29b70f7428f: TEX1 = c[20], TEX0.w = c[21].z = +0x60.x) or unbaked
     // Tie (VP 514d2fc8147c: TEX1 = vertex colour x c[20], TEX0.w = VP c[0].x, value OPEN - 0 here).
     TEX0 = vec4(fUV, 0.0, moby ? uMat4.x : 0.0);
     TEX1 = moby ? (uMat7.w > 0.5 ? vec4(uMat7.rgb, 1.0) : vec4(1.0)) : vec4(fColor.rrr, fColor.a);
@@ -1084,6 +1110,16 @@ void rsxSetup() {
     G11 = vec4(mod(uSceneTime, 400.0), 0.0, 0.0, 1.0);
     G12 = G16;
     G13 = il.gameplay;
+#if RSX_ACIT_PROBE
+    // The probe programs light with G6 (1 + n.y / 2) + G7 sat(n.G9) + G8 sat(n.G10): the editor's
+    // ambient and its two directional lights (directions towards the light), as rsxAmbient mixes them.
+    float envMix = il.ambient.w * uEnvHasLighting;
+    G6 = vec4(mix(vec3(uAmbient), mix(uEnvAmbient, il.ambient.xyz, envMix), uEnvHasLighting), 0.0);
+    G7 = vec4(uEnvLight0Colour * uEnvHasLighting, 0.0);
+    G9 = vec4(uEnvDirection0, 0.0);
+    G8 = vec4(mix(uEnvLight1Colour, il.light1Colour.xyz, envMix) * uEnvHasLighting, 0.0);
+    G10 = vec4(normalize(mix(uEnvDirection1, il.direction1.xyz, envMix) + vec3(0.0, 1.0e-6, 0.0)), 0.0);
+#endif
 #endif
 #endif
     rsxCubeSlot = int(uMat5.x + 0.5);
