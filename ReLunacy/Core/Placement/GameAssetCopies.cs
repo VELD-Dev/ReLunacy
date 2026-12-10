@@ -76,7 +76,8 @@ public static class GameAssetCopies
     /// of it is placed there once it is in. False while another copy runs.</summary>
     public static bool Start(GameAsset asset, string from, Vector3? placeAt = null, Quaternion? rotation = null)
     {
-        if (_copy != null) return false;
+        // Once per class: a copy already in the level is not made again.
+        if (_copy != null || Frames.DockedFrames.AssetsBrowserFrame.EnsureIndex()?.Holds(asset) == true) return false;
         var source = Levels.FirstOrDefault(l => l.Name == from);
         var files = LunaWindow.Instance.fileManager;
         if (source == null || files == null) return false;

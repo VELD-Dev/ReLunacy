@@ -94,6 +94,7 @@ public sealed class GameAssetsFrame : Frame
     private void DrawAssets(GameAssetCatalog catalog)
     {
         var level = LunaWindow.Instance.Level;
+        var index = AssetsBrowserFrame.EnsureIndex();
         var rows = new List<(GameAsset Asset, string From, int Levels)>();
         var seen = new Dictionary<(GameAssetKind, ulong), int>();
         for (int i = 0; i < catalog.Levels.Count; i++)
@@ -142,7 +143,7 @@ public sealed class GameAssetsFrame : Frame
                 ImGui.TextUnformatted(levels > 1 ? LM.Get("GUI_GameAssets_FromMany", from, levels - 1) : from);
                 ImGui.TableNextColumn();
                 bool inLevel = level != null && (a.Kind == GameAssetKind.Moby ? level.MobyLibrary.Contains(a.Tuid) || level.MobyLibrary.IsPending(a.Tuid)
-                    : level.TieLibrary.Contains(a.Tuid));
+                    : level.TieLibrary.Contains(a.Tuid)) || index?.Holds(a) == true;
                 if (inLevel) ImGui.TextDisabled(LM.Get("GUI_GameAssets_InLevel"));
                 else
                 {
