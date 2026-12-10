@@ -419,13 +419,14 @@ public sealed class TextureShaderLoader
                 "missing from the global texture table resolved by source name.");
     }
 
-    internal Shader? ReadPendingShader(byte[] bytes, ulong tuid)
+    /// <param name="allowUnresolved">A copied shader may bind the game's shared textures, which no level lists.</param>
+    internal Shader? ReadPendingShader(byte[] bytes, ulong tuid, bool allowUnresolved = false)
     {
         var byId = new Dictionary<uint, Texture>();
         foreach (var texture in Textures.Values) byId[(uint)texture.id] = texture;
         var unresolved = new List<(Shader, int, string)>();
         var shader = ReadNewShader(bytes, tuid, byId, _fileManager.GameDefinition?.Id == Games.GameId.ACrackInTime, unresolved);
-        if (unresolved.Count > 0) throw new InvalidDataException($"Missing texture for shader slot {unresolved[0].Item2}.");
+        if (unresolved.Count > 0 && !allowUnresolved) throw new InvalidDataException($"Missing texture for shader slot {unresolved[0].Item2}.");
         return shader;
     }
 

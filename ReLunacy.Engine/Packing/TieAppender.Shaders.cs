@@ -106,7 +106,7 @@ public static partial class TieAppender
             {
                 uint id = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(keys.Offset + 8 * i));
                 boundIds.Add(id);
-                if (!levelIds.Contains(id) && !pending.Textures.Any(t => t.Id == id))
+                if (!levelIds.Contains(id) && !pending.Textures.Any(t => t.Id == id) && !pending.OutsideTextureIds.Contains(id))
                     throw new Refusal($"texture id {id:X8} of the shader is not in the level");
             }
 
@@ -194,12 +194,19 @@ public static partial class TieAppender
     private static void RegisterTexture(Level level, PendingTexture pending, uint mask, TextureAppends appends)
     {
         var t = pending.Texture;
-        if (t.Format is not (0x06 or 0x08 or 0x05)) throw new Refusal($"texture {t.Name}: only DXT1, DXT5 and A8R8G8B8 are written");
-        if (t.Format == 0x05 && t.Width != t.Height) throw new Refusal($"texture {t.Name}: an A8R8G8B8 texture must be square");
-        if (t.Width < 1 || t.Height < 1 || !IsPowerOfTwo(t.Width) || !IsPowerOfTwo(t.Height) || t.MipCount < 1 || t.MipCount > 15)
-            throw new Refusal($"texture {t.Name}: its size or mip count is not storable");
-        if (t.Mip0Size <= 0 || (t.MipCount > 1 ? t.Mip0Size >= t.Chain.Length : t.Mip0Size != t.Chain.Length))
-            throw new Refusal($"texture {t.Name}: its mip 0 size is wrong");
+        if (pending.Copied)
+        {
+            if (t.Mip0Size < 0 || t.Mip0Size > t.Chain.Length) throw new Refusal($"texture {t.Name}: its mip 0 size is wrong");
+        }
+        else
+        {
+            if (t.Format is not (0x06 or 0x08 or 0x05)) throw new Refusal($"texture {t.Name}: only DXT1, DXT5 and A8R8G8B8 are written");
+            if (t.Format == 0x05 && t.Width != t.Height) throw new Refusal($"texture {t.Name}: an A8R8G8B8 texture must be square");
+            if (t.Width < 1 || t.Height < 1 || !IsPowerOfTwo(t.Width) || !IsPowerOfTwo(t.Height) || t.MipCount < 1 || t.MipCount > 15)
+                throw new Refusal($"texture {t.Name}: its size or mip count is not storable");
+            if (t.Mip0Size <= 0 || (t.MipCount > 1 ? t.Mip0Size >= t.Chain.Length : t.Mip0Size != t.Chain.Length))
+                throw new Refusal($"texture {t.Name}: its mip 0 size is wrong");
+        }
 
         if (!appends.Loaded)
         {
@@ -207,7 +214,7 @@ public static partial class TieAppender
             appends.TexturesLength = (level.Get("textures.dat") ?? throw new Refusal("textures.dat not found")).Length;
             appends.HighmipsLength = (level.Get("highmips.dat") ?? throw new Refusal("highmips.dat not found")).Length;
         }
-        bool split = t.MipCount > 1;
+        bool split = pending.Split;
         byte[] resident = split ? t.Chain[t.Mip0Size..] : t.Chain;
         int residentAt = IghwRelayout.Align(appends.TexturesLength, 0x80);
         appends.Resident.Add((residentAt, resident));

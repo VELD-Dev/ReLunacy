@@ -83,6 +83,9 @@ public static partial class TieAppender
             throw new Refusal("the class's own TUID (0x3400 +0x68) is not the pending class's");
         if (pending.Regions.Count == 0) throw new Refusal("the class has no region to load in");
 
+        // Shaders the level has but a target region does not list are listed there first (a class copied from another level).
+        foreach (string region in pending.Regions.Distinct()) EnsureRegionShaders(level, render.ShaderTuids, region);
+
         byte[] ties = level.Get("ties.dat") ?? throw new Refusal("ties.dat not found");
         byte[] lookup = level.Get("assetlookup.dat") ?? throw new Refusal("assetlookup.dat not found");
         byte[] stats = level.Get("assetstats.dat") ?? throw new Refusal("assetstats.dat not found");

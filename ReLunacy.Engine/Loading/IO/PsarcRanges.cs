@@ -38,6 +38,13 @@ public static class PsarcRanges
         return ReadRange(file, toc, entry, start, length);
     }
 
+    /// <summary>Every file path the archive lists, as its manifest writes them.</summary>
+    public static IReadOnlyList<string> List(string archivePath)
+    {
+        using var file = File.OpenRead(archivePath);
+        return [.. ReadToc(archivePath, file).Paths.Keys];
+    }
+
     private static Entry? Find(Toc toc, string path)
     {
         if (toc.Paths.TryGetValue(path, out var exact)) return exact;

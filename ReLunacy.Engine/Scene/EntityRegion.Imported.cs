@@ -47,4 +47,21 @@ public partial class EntityRegion
 
     /// <summary>Takes a queued class back (nothing placed it any more).</summary>
     public bool RemovePendingTieClass(ulong tuid) => PendingTieClasses.RemoveAll(c => c.Tuid == tuid) > 0;
+
+    /// <summary>Moby classes copied from other levels (<see cref="AssetCopier"/>), written by <see cref="MobyClassRegistrar"/> before
+    /// the Mobys that place them.</summary>
+    public List<PendingMobyClass> PendingMobyClasses { get; } = [];
+
+    public PendingMobyClass? FindPendingMobyClass(ulong tuid) => PendingMobyClasses.Find(c => c.Tuid == tuid);
+
+    /// <summary>Queues a copied class for the next save; it loads in this region. False when its TUID is already queued.</summary>
+    public bool AddPendingMobyClass(PendingMobyClass pending)
+    {
+        if (PendingMobyClasses.Any(c => c.Tuid == pending.Tuid)) return false;
+        if (!pending.Regions.Contains(RegionName)) pending.Regions.Add(RegionName);
+        PendingMobyClasses.Add(pending);
+        return true;
+    }
+
+    public bool RemovePendingMobyClass(ulong tuid) => PendingMobyClasses.RemoveAll(c => c.Tuid == tuid) > 0;
 }

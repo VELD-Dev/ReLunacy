@@ -197,7 +197,8 @@ public sealed partial class GpPriusDocument
         return list;
     }
 
-    private static (int Offset, int Length)? InnerStruct(ReadOnlySpan<byte> block)
+    /// <summary>Where a wrapped settings block keeps its struct (its 0x2501C chunk), or null for a flat block.</summary>
+    public static (int Offset, int Length)? InnerStruct(ReadOnlySpan<byte> block)
     {
         foreach (var (id, offset, length) in InnerSections(block))
             if (id == 0x2501C && offset + length <= block.Length) return (offset, length);

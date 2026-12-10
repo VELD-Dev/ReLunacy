@@ -331,6 +331,20 @@ public partial class EntityRegion
         var classDefault = ClassDefaults.Moby(asset.Id);
         var template = mobys.FirstOrDefault(m => m.Settings.Length > 0) ?? mobys.FirstOrDefault();
         var (settings, references) = StartingSettings(classDefault, null, template?.Settings, template?.References);
+        // A class copied from another level: the defaults of the level it came from. Queued in another region, it loads in this
+        // one too.
+        var copied = classDefault == null ? FindPendingMobyClass(asset.Id) : null;
+        if (classDefault == null && copied == null
+            && EntityManager.Singleton.Regions.Select(r => r.FindPendingMobyClass(asset.Id)).FirstOrDefault(c => c != null) is { } elsewhere)
+        {
+            AddPendingMobyClass(elsewhere);
+            copied = elsewhere;
+        }
+        if (copied != null)
+        {
+            (settings, references) = (copied.DefaultStruct, []);
+            template = null;
+        }
         ushort group = layer ?? template?.Group ?? 0;
         ulong tuid = NewTuid();
         int index = NextIndex(NewInstanceKind.Moby);

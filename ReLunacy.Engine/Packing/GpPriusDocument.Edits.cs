@@ -35,6 +35,8 @@ public sealed record GpMobySpec(ushort Layer, string Name, Vector3 Position, Vec
     public float? DisplayDistance { get; init; }
     public float? UpdateDistance { get; init; }
     public GpSettingsSource Settings { get; init; } = GpSettingsSource.Template;
+    /// <summary>The block for <see cref="GpSettingsSource.Own"/>: a bare struct, or a whole IGHW block kept as it is.</summary>
+    public byte[]? OwnSettings { get; init; }
     public ulong? Tuid { get; init; }
 }
 
@@ -154,10 +156,15 @@ public sealed partial class GpPriusDocument
 
         int count = Count(GpKind.Moby);
         int template = spec.Template ?? Enumerable.Range(0, count).FirstOrDefault(i => Half(records, i * 0x50) == classIndex, -1);
+        // A class the region has no Moby of (one copied from another level): the record's unknown fields from another class's,
+        // one without matrices if there is; its settings cannot come from there.
+        if (template < 0 && spec.Settings is GpSettingsSource.Own or GpSettingsSource.None && count > 0)
+            template = Enumerable.Range(0, count).FirstOrDefault(i => Half(records, i * 0x50 + 0x44) == 0, 0);
         if (template < 0 || template >= count)
             return GpEditResult.Refuse($"no Moby of class index {classIndex} in this region to copy the record's unknown fields from; give a template");
         var templateInstance = new GpInstance(GpKind.Moby, template);
-        var settings = PlanSettings(templateInstance, spec.Settings, i => Half(records, i.Index * 0x50) == classIndex, $"class index {classIndex}");
+        var settings = spec.Settings == GpSettingsSource.Own ? OwnSettingsPlan(spec.OwnSettings, GpKind.Moby)
+            : PlanSettings(templateInstance, spec.Settings, i => Half(records, i.Index * 0x50) == classIndex, $"class index {classIndex}");
         if (settings.Problem != null) return GpEditResult.Refuse(settings.Problem);
 
         var result = new GpEditResult();
@@ -600,7 +607,7 @@ public sealed partial class GpPriusDocument
             wrapped = InnerSections(b.Target.Data.AsSpan(b.TargetAt, s)).Count > 0;
             break;
         }
-        byte[] block = wrapped ? WrapSettings(bytes) : bytes;
+        byte[] block = wrapped && Word(bytes, 0) != Magic ? WrapSettings(bytes) : bytes;
         return new(null, null, block.Length, true, block);
     }
 

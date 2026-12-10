@@ -269,6 +269,7 @@ public static class GameplayStructure
                 case EntityMoby moby:
                 {
                     int? template = made.SettingsTemplate is { } t && handles.Find(t) is { } ti ? ti.Index : null;
+                    var copied = region.FindPendingMobyClass(made.AssetId);
                     var spec = new GpMobySpec(made.Layer, moby.Name, moby.Transform.Translation, GameplayWriter.ToEuler(moby.Transform.Rotation), moby.Transform.Scale.X)
                     {
                         ClassTuid = made.AssetId,
@@ -276,7 +277,9 @@ public static class GameplayStructure
                         DisplayDistance = moby.DisplayDistance >= 0 ? moby.DisplayDistance : null,
                         UpdateDistance = moby.UpdateDistance >= 0 ? moby.UpdateDistance : null,
                         Settings = region.ClassDefaults.Moby(made.AssetId) is { } classDefault ? FromDefault(classDefault, moby.Settings)
+                            : copied != null ? (moby.Settings.Length >= 4 ? GpSettingsSource.Own : GpSettingsSource.None)
                             : made.SettingsTemplate != null ? GpSettingsSource.Template : GpSettingsSource.None,
+                        OwnSettings = copied?.BlockWith(OwnSettings(doc, moby.Settings, moby.References)),
                         Tuid = given,
                     };
                     r = doc.AppendMoby(spec, regionDat ?? [], Random.Shared);

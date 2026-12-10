@@ -642,6 +642,49 @@ public static class GameplayGroupReader
         return list;
     }
 
+    /// <summary>
+    /// Each Moby instance's settings block, in record order, with every field naming an instance cleared: a pooled field (All 4 One,
+    /// Into the Nexus) loses its entry, an inline one is zeroed, a list is emptied. For a block taken to another level, whose
+    /// instances its references would name wrongly. Null for an instance without one.
+    /// </summary>
+    public static List<byte[]?> ReadMobyBlocksWithoutReferences(IGFile prius)
+    {
+        var list = new List<byte[]?>();
+        var index = BuildIndex(prius);
+        var section = prius.QuerySection(0x25048);
+        for (uint i = 0; i < section.count; i++)
+        {
+            prius.sh.Seek(section.offset + i * section.length + 0x0C);
+            uint offset = prius.sh.ReadUInt32(), size = prius.sh.ReadUInt32();
+            if (offset == 0 || size < 4 || offset + (long)size > prius.sh.BaseStream.Length) { list.Add(null); continue; }
+            byte[] block = prius.sh.ReadFromOffset((int)size, offset);
+            var (_, references) = ReadSettingsBlock(prius, index, offset, size);
+            list.Add(references.Count == 0 ? block : WithoutReferences(block, references));
+        }
+        return list;
+    }
+
+    private static byte[] WithoutReferences(byte[] block, List<ClueReference> references)
+    {
+        if (Packing.GpPriusDocument.InnerStruct(block) is not { } s)
+        {
+            foreach (var r in references.Where(r => !r.InList && r.Offset + 4 <= block.Length)) Array.Clear(block, r.Offset, 4);
+            return block;
+        }
+        // A list: its count (the word before it) set to 0.
+        foreach (var r in references.Where(r => r.InList).DistinctBy(r => r.Offset))
+        {
+            uint at = BinaryPrimitives.ReadUInt32BigEndian(block.AsSpan(s.Offset + r.Offset));
+            if (at >= 4 && at <= block.Length) BinaryPrimitives.WriteUInt32BigEndian(block.AsSpan((int)at - 4), 0);
+        }
+        byte[] wanted = block.AsSpan(s.Offset, s.Length).ToArray();
+        foreach (var r in references.Where(r => !r.InList && r.Offset + 4 <= wanted.Length)) Array.Clear(wanted, r.Offset, 4);
+        bool pooled = Packing.GpPriusDocument.InnerSections(block).Any(x => x.Id == Packing.GpPriusDocument.ReferencePool);
+        if (pooled) return Packing.GpPriusDocument.WritePooledStruct(block, wanted, _ => null, []);
+        wanted.CopyTo(block, s.Offset);
+        return block;
+    }
+
     /// <summary>The class number a settings block starts with (inside its own IGHW's 0x2501C where it has one).</summary>
     private static uint ReadClass(IGFile prius, uint offset, uint size)
     {

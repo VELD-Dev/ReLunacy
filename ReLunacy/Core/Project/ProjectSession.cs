@@ -27,7 +27,7 @@ internal static class ProjectSession
     /// <summary>Changes made since the level was opened or last saved, with or without a project.</summary>
     public static bool HasUnsavedEdits => LunaWindow.Instance.Level != null &&
         (UndoManager.Singleton.Revision != _savedRevision || EntityManager.Singleton.Regions.Any(r =>
-            r.PendingTextures.Count != 0 || r.PendingShaders.Count != 0 || r.PendingTieClasses.Count != 0));
+            r.PendingTextures.Count != 0 || r.PendingShaders.Count != 0 || r.PendingTieClasses.Count != 0 || r.PendingMobyClasses.Count != 0));
 
     public static GameId? Game => Current?.Game ?? LunaWindow.Instance.Level?.GameDefinition?.Id;
 

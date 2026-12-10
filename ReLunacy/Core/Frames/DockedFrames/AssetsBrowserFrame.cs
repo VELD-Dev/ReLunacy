@@ -254,7 +254,7 @@ public sealed class AssetsBrowserFrame : DockedFrame
 
         // Right-hand controls are measured first so the search box takes what is left.
         const float kindsWidth = 120f, sliderWidth = 90f;
-        float right = kindsWidth + sliderWidth + ImGui.GetFrameHeight() * 2f + ImGui.GetStyle().ItemSpacing.X * 4f;
+        float right = kindsWidth + sliderWidth + ImGui.GetFrameHeight() * 3f + ImGui.GetStyle().ItemSpacing.X * 5f;
         ImGui.SameLine();
         ImGui.SetNextItemWidth(MathF.Max(80f, MathF.Min(260f, ImGui.GetContentRegionAvail().X - right)));
         if (ImGui.InputTextWithHint("##assets_search", $"{Icons.Search}  {LM.Get("GUI_AssetsBrowser_Search")}", ref _search, 128))
@@ -306,6 +306,11 @@ public sealed class AssetsBrowserFrame : DockedFrame
             if (ImGui.Button(Icons.Plus)) ImportModelModal.Choose();
             ImGui.EndDisabled();
             Tip(LM.Get(ImportModelModal.Available ? "GUI_AssetsBrowser_ImportModel" : "GUI_ImportModel_ACiTOnly"));
+            ImGui.SameLine();
+            ImGui.BeginDisabled(!GameAssetsFrame.Available);
+            if (ImGui.Button(Icons.Globe)) GameAssetsFrame.Open();
+            ImGui.EndDisabled();
+            Tip(LM.Get("GUI_AssetsBrowser_GameAssets"));
         }
         DrawNewScriptPopup();
 
