@@ -40,12 +40,12 @@ public sealed class ObjectsLibraryFrame : DockedFrame
     public const int BuiltInKind = -1;
 
     /// <summary>The Quick access items every level has.</summary>
-    public enum BuiltIn { BaseClue, FallToDeathClue, FxController, VerticalFog, LocationVolume, Path, Volume, Controller }
+    public enum BuiltIn { BaseClue, DeathClue, FxController, VerticalFog, LocationVolume, Path, Volume, Controller }
 
     private static readonly (BuiltIn Item, string Icon)[] BuiltIns =
     [
         (BuiltIn.BaseClue, Icons.Flag),
-        (BuiltIn.FallToDeathClue, Icons.Skull),
+        (BuiltIn.DeathClue, Icons.Skull),
         (BuiltIn.FxController, Icons.WandSparkles),
         (BuiltIn.VerticalFog, Icons.Smog),
         (BuiltIn.LocationVolume, Icons.LocationDot),
@@ -215,7 +215,7 @@ public sealed class ObjectsLibraryFrame : DockedFrame
 
     private static bool CanCreate(BuiltIn item, EntityRegion region) => item switch
     {
-        BuiltIn.BaseClue or BuiltIn.FallToDeathClue => ClueClass(item, region) != null,
+        BuiltIn.BaseClue or BuiltIn.DeathClue => ClueClass(item, region) != null,
         BuiltIn.FxController => FxTemplate(region) != null,
         BuiltIn.VerticalFog => InstancePlacer.ControllerTemplate(region, LevelWaterView.VerticalFogControllerClass) != null,
         BuiltIn.LocationVolume => PropertyInspectorFrame.CanLinkLocation(region),
@@ -223,9 +223,20 @@ public sealed class ObjectsLibraryFrame : DockedFrame
         _ => true,
     };
 
-    private static ClassOption? ClueClass(BuiltIn item, EntityRegion region) => item == BuiltIn.BaseClue
-        ? InstancePlacer.ClueClass(region, "Base", 0x11D)
-        : InstancePlacer.ClueClass(region, "FallToDeath", 0x127);
+    private static ClassOption? ClueClass(BuiltIn item, EntityRegion region)
+    {
+        if (item == BuiltIn.BaseClue) return InstancePlacer.ClueClass(region, "Base", 0x11D);
+        var death = DeathClasses(region);
+        return death.FirstOrDefault(o => o.Class == _deathClass) ?? death.FirstOrDefault(o => o.ClassName == "FallToDeath") ?? death.FirstOrDefault();
+    }
+
+    /// <summary>The Death Clue class last picked; a drag makes one of it.</summary>
+    private static uint? _deathClass;
+
+    /// <summary>The region's Clue classes that kill (ClueClasses.Hazard: Death, FallToDeath, DirectionalFallToDeath, FallFar).</summary>
+    private static List<ClassOption> DeathClasses(EntityRegion region) =>
+        [.. region.ClueClassOptions().Where(o => o.ClassName is { } n && ClueClasses.Hazard(n) == ClueHazard.Death)
+            .OrderBy(o => o.ClassName, StringComparer.OrdinalIgnoreCase)];
 
     private static GameplayController? FxTemplate(EntityRegion region)
     {
@@ -242,7 +253,7 @@ public sealed class ObjectsLibraryFrame : DockedFrame
         var rotation = view.MoonRotation(point);
         switch (item)
         {
-            case BuiltIn.BaseClue or BuiltIn.FallToDeathClue:
+            case BuiltIn.BaseClue or BuiltIn.DeathClue:
                 if (ClueClass(item, region) is { } option) InstancePlacer.CreateClue(option, point, rotation);
                 break;
             case BuiltIn.FxController:
@@ -274,13 +285,12 @@ public sealed class ObjectsLibraryFrame : DockedFrame
         bool hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
         string name = LM.Get($"GUI_ObjectsLibrary_{item}");
 
-        if (enabled && item == BuiltIn.Controller)
+        // The Controller and Death Clue tiles pick their class from a menu; the others make theirs on a double-click.
+        bool menu = item is BuiltIn.Controller or BuiltIn.DeathClue;
+        if (enabled && menu && clicked) ImGui.OpenPopup("##classes");
+        if (enabled && !menu && hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) Create(item, view!, view!.CentrePlacement().Point);
+        if (enabled && item != BuiltIn.Controller)
         {
-            if (clicked) ImGui.OpenPopup("##controllers");
-        }
-        else if (enabled)
-        {
-            if (hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) Create(item, view!, view!.CentrePlacement().Point);
             if (ImGui.BeginDragDropSource(ImGuiDragDropFlags.None))
             {
                 var payload = new Payload { Kind = BuiltInKind, Id = (ulong)item };
@@ -289,9 +299,16 @@ public sealed class ObjectsLibraryFrame : DockedFrame
                 ImGui.EndDragDropSource();
             }
         }
-        if (view != null && ImGui.BeginPopup("##controllers"))
+        if (view != null && ImGui.BeginPopup("##classes"))
         {
-            CreateMenuDraw.ControllerItems(view);
+            if (item == BuiltIn.Controller) CreateMenuDraw.ControllerItems(view);
+            else if (InstancePlacer.TargetRegion() is { } region)
+                foreach (var option in DeathClasses(region))
+                    if (ImGui.MenuItem(option.ClassName ?? $"0x{option.Class:X}", "", option.Class == ClueClass(item, region)?.Class))
+                    {
+                        _deathClass = option.Class;
+                        Create(item, view, view.CentrePlacement().Point);
+                    }
             ImGui.EndPopup();
         }
 
@@ -302,7 +319,8 @@ public sealed class ObjectsLibraryFrame : DockedFrame
         dl.AddText(origin + new Vector2(Pad, Pad * 2f + ThumbSize), ImGui.GetColorU32(enabled ? ImGuiCol.Text : ImGuiCol.TextDisabled), Fit(name, ThumbSize));
         if (hovered && !ImGui.IsMouseDragging(ImGuiMouseButton.Left))
             ImGui.SetTooltip(enabled ? $"{name}\n{LM.Get($"GUI_ObjectsLibrary_{item}Tip")}"
-                : $"{name}\n{LM.Get(view == null ? "GUI_ObjectsLibrary_NeedsView" : "GUI_ObjectsLibrary_Unavailable")}");
+                : $"{name}\n{LM.Get(view == null ? "GUI_ObjectsLibrary_NeedsView"
+                    : item == BuiltIn.LocationVolume ? "GUI_ObjectsLibrary_LocationUnavailable" : "GUI_ObjectsLibrary_Unavailable")}");
         ImGui.PopID();
     }
 
