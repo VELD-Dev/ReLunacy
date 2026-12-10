@@ -1167,11 +1167,13 @@ public class View3D : DockedFrame
         if (_viewport.Drop is not { } drop || drop.Data.Length < Marshal.SizeOf<ObjectsLibraryFrame.Payload>()) return;
         var payload = MemoryMarshal.Read<ObjectsLibraryFrame.Payload>(drop.Data);
         bool builtIn = payload.Kind == ObjectsLibraryFrame.BuiltInKind;
+        bool otherLevel = payload.Kind is GameAssetCopies.MobyPayload or GameAssetCopies.TiePayload;
         var asset = new DraggedAsset((PlaceableKind)payload.Kind, payload.Id);
         var point = PlacementPoint(_viewport.MousePos);
         if (drop.Released)
         {
-            if (builtIn) ObjectsLibraryFrame.Create((ObjectsLibraryFrame.BuiltIn)payload.Id, this, point);
+            if (otherLevel) GameAssetCopies.StartDrop(payload.Kind, payload.Id, point, MoonRotation(point));
+            else if (builtIn) ObjectsLibraryFrame.Create((ObjectsLibraryFrame.BuiltIn)payload.Id, this, point);
             else InstancePlacer.PlaceNew(asset, point, MoonRotation(point));
             return;
         }
@@ -1183,10 +1185,11 @@ public class View3D : DockedFrame
         var screen = _viewport.ScreenPos + new Vector2((clip.X / clip.W * 0.5f + 0.5f) * size.X, (0.5f - clip.Y / clip.W * 0.5f) * size.Y);
         var drawList = ImGui.GetWindowDrawList();
         uint colour = ImGui.ColorConvertFloat4ToU32(Program.Settings.SelectionOutlineColor);
-        if (builtIn)
+        if (builtIn || otherLevel)
         {
             var half = new Vector2(20f);
-            ObjectsLibraryFrame.DrawGlyph(drawList, ObjectsLibraryFrame.BuiltInIcon((ObjectsLibraryFrame.BuiltIn)payload.Id),
+            string glyph = otherLevel ? Icons.Globe : ObjectsLibraryFrame.BuiltInIcon((ObjectsLibraryFrame.BuiltIn)payload.Id);
+            ObjectsLibraryFrame.DrawGlyph(drawList, glyph,
                 screen - half - new Vector2(0f, 30f), screen + half - new Vector2(0f, 30f), colour);
         }
         else if (AssetThumbnails.Singleton.Get(asset.Kind == PlaceableKind.Tie, asset.Id) is { } thumbnail)

@@ -39,7 +39,8 @@ Because the European date format is better, please keep date format like this: `
   - Quick access to Clues, Death Clues, FX controllers, Vertical Fog Volumes, Location Volumes, paths, volumes and controllers, plus your own picks.
 - Added every Clue and controller class of the game to the Create menu and class lists, starting with default values instead of another instance's.
   - Except on Resistance 2: only the classes the region already has.
-- New Game Assets window (Assets Browser toolbar): copy Mobys and Ties from any level of the game into the open one, on A Crack in Time, All 4 One and Into the Nexus. Saving adds them to the level's asset files.
+- New cross-level assets on A Crack in Time, All 4 One and Into the Nexus: the Assets Browser lists the Mobys and Ties of the game's other levels (globe icon). Double-click or drag one into the 3D view to copy it into the level; saving adds it to the level's asset files.
+  - Game Assets window (Assets Browser toolbar) to browse them by level.
 - New Assets Browser (View menu) with cached thumbnails, asset references, scripts, and dedicated texture and shader viewers. Preview shaders and swap them in the Asset Viewer.
 - New model import (File > Import > Model...) turns a glTF model into a new Tie with collision in Resistance 2 and A Crack in Time onwards. Import textures and generate shaders, with manual texture assignments available.
 - New Create menu: volumes, paths, controllers, Pods, Areas and Scents.

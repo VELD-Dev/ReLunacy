@@ -37,7 +37,13 @@ public enum AssetSource
     Global,
     /// <summary>Built by the editor and not saved yet.</summary>
     Imported,
+    /// <summary>A class of another level of the game (<see cref="GameAssetCatalog"/>), copied into this one when used.</summary>
+    OtherLevel,
 }
+
+/// <summary>What an <see cref="AssetSource.OtherLevel"/> entry's tag holds: the class, the level it is copied from and how many
+/// other levels have it too.</summary>
+public sealed record GameAssetRef(GameAsset Asset, string Level, int OtherLevels);
 
 /// <summary>An asset's identity: its family and its id within that family (TUID, or index where the family has none).</summary>
 public readonly record struct AssetKey(AssetKind Kind, ulong Id)
@@ -66,6 +72,8 @@ public sealed class AssetEntry
     public AssetSource Source { get; init; } = AssetSource.Level;
 
     public bool Imported => Source == AssetSource.Imported;
+
+    public bool OtherLevel => Source == AssetSource.OtherLevel;
 
     /// <summary>For a class: read from the files, so its meshes and references are known. Always true for other families.</summary>
     public bool Loaded { get; init; } = true;

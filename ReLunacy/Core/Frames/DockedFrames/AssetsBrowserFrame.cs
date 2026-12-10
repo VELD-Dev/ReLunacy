@@ -58,6 +58,9 @@ public sealed class AssetsBrowserFrame : DockedFrame
 
     private static AssetIndex? _index;
     private static object? _builtFor;
+
+    /// <summary>Lists the Mobys and Ties of the game's other levels too.</summary>
+    private static bool _showOtherLevels = true;
     private AssetIndex? _seenIndex;
 
     /// <summary>The index as last built, shared with the Reference Viewer.</summary>
@@ -107,6 +110,7 @@ public sealed class AssetsBrowserFrame : DockedFrame
         }
         if (_index is not { } index) return;
         AssetThumbnails.Singleton.Pump();
+        GameAssetCopies.Pump();
         HandleReveal(index);
 
         DrawToolbar(index);
@@ -159,8 +163,9 @@ public sealed class AssetsBrowserFrame : DockedFrame
 
         var scripts = LuaScriptCatalog.Shared;
         scripts.Refresh();
+        var game = _showOtherLevels && GameAssetCopies.Catalog() is { IsCompletedSuccessfully: true } catalog ? catalog.Result : null;
         var key = (level, EntityManager.StructureVersion, level.Mobys.Count, level.Ties.Count, assets.Mobys.Count, assets.Ties.Count,
-            effects, effectNames, sounds, tables, scripts.Version);
+            effects, effectNames, sounds, tables, (scripts.Version, game));
         if (Equals(_builtFor, key)) return _index;
         _builtFor = key;
         _index = AssetIndex.Build(new AssetIndexSources
@@ -175,6 +180,8 @@ public sealed class AssetsBrowserFrame : DockedFrame
             Sounds = sounds,
             TextTables = tables,
             Scripts = scripts.Assets(),
+            GameAssets = game?.Levels,
+            LevelName = GameAssetCopies.LevelName,
         });
         return _index;
     }
@@ -269,6 +276,12 @@ public sealed class AssetsBrowserFrame : DockedFrame
             var counts = index.CountByKind();
             if (ImGui.Selectable(LM.Get("GUI_AssetsBrowser_AllKinds"), false, ImGuiSelectableFlags.NoAutoClosePopups)) { _hidden.Clear(); _viewFor = null; }
             ImGui.Separator();
+            if (GameAssetCopies.Available)
+            {
+                ImGui.Checkbox($"{Icons.Globe} {LM.Get("GUI_AssetsBrowser_OtherLevels")}##other_levels", ref _showOtherLevels);
+                Tip(LM.Get("GUI_AssetsBrowser_OtherLevelsTip"));
+                ImGui.Separator();
+            }
             foreach (var kind in Kinds)
             {
                 if (!counts.TryGetValue(kind, out int count)) continue;
@@ -496,6 +509,12 @@ public sealed class AssetsBrowserFrame : DockedFrame
         dl.AddText(new Vector2(origin.X + Pad, textY + ImGui.GetTextLineHeight()), ImGui.GetColorU32(ImGuiCol.TextDisabled), Fit(KindName(entry.Kind), _tileSize));
         if (IsFavourite(entry.Key)) dl.AddText(new Vector2(imageMax.X - 14f, imageMin.Y + 2f), ImGui.ColorConvertFloat4ToU32(Gold), Icons.Star);
         if (entry.Imported) dl.AddText(imageMin + new Vector2(2f), ImGui.GetColorU32(Gold), "*");
+        if (entry.OtherLevel)
+        {
+            var at = new Vector2(imageMax.X - ImGui.GetTextLineHeight() - 1f, imageMax.Y - ImGui.GetTextLineHeight() - 1f);
+            if (IsCopying(entry)) DrawSpinner(dl, imageMin, imageMax);
+            dl.AddText(at, ImGui.ColorConvertFloat4ToU32(OtherLevelColour), Icons.Globe);
+        }
         if (selected) dl.AddRect(origin, origin + size, ImGui.ColorConvertFloat4ToU32(KindColour(entry.Kind)), 4f, ImDrawFlags.None, 2f);
         ImGui.PopID();
     }
@@ -549,7 +568,8 @@ public sealed class AssetsBrowserFrame : DockedFrame
                 ImGui.Dummy(new Vector2(iconSize));
                 ImGui.SameLine();
                 string star = IsFavourite(entry.Key) ? $" {Icons.Star}" : "";
-                ImGui.Selectable($"{entry.Name}{(entry.Imported ? " *" : "")}{star}##{entry.Key}", _selected == entry.Key,
+                string globe = entry.OtherLevel ? $" {Icons.Globe}" : "";
+                ImGui.Selectable($"{entry.Name}{(entry.Imported ? " *" : "")}{globe}{star}##{entry.Key}", _selected == entry.Key,
                     ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowDoubleClick);
                 HandleItem(index, entry, placeable);
                 ImGui.TableNextColumn();
@@ -572,6 +592,11 @@ public sealed class AssetsBrowserFrame : DockedFrame
     /// <summary>Selection, double-click, drag, tooltip and context menu of the item just drawn.</summary>
     private void HandleItem(AssetIndex index, AssetEntry entry, bool placeable)
     {
+        if (entry.OtherLevel)
+        {
+            HandleOtherLevelItem(entry, placeable);
+            return;
+        }
         bool hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
         if (ImGui.IsItemClicked(ImGuiMouseButton.Left) || ImGui.IsItemClicked(ImGuiMouseButton.Right)) _selected = entry.Key;
         if (hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) Open(entry);
@@ -613,6 +638,42 @@ public sealed class AssetsBrowserFrame : DockedFrame
             if (ImGui.MenuItem(LM.Get("GUI_AssetsBrowser_RemoveImported"), "", false, !used)) RemoveImported(pendingRegion, entry.Id);
             if (used && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(LM.Get("GUI_AssetsBrowser_RemoveUsed"));
         }
+        ImGui.EndPopup();
+    }
+
+    private static readonly Vector4 OtherLevelColour = new(0.45f, 0.75f, 1f, 1f);
+
+    private static bool IsCopying(AssetEntry entry) =>
+        GameAssetCopies.Copying is { } copying && entry.Tag is GameAssetRef r && ReferenceEquals(r.Asset, copying);
+
+    /// <summary>A class of another level: double-click or the menu copies it in, a drag into the 3D view copies and places it.</summary>
+    private void HandleOtherLevelItem(AssetEntry entry, bool placeable)
+    {
+        if (entry.Tag is not GameAssetRef source) return;
+        bool hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Left) || ImGui.IsItemClicked(ImGuiMouseButton.Right)) _selected = entry.Key;
+        bool busy = GameAssetCopies.Copying != null;
+        if (hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && !busy) GameAssetCopies.Start(source.Asset, source.Level);
+
+        if (placeable && !busy && ImGui.BeginDragDropSource(ImGuiDragDropFlags.None))
+        {
+            var payload = new ObjectsLibraryFrame.Payload { Kind = entry.Kind == AssetKind.Tie ? GameAssetCopies.TiePayload : GameAssetCopies.MobyPayload, Id = entry.Id };
+            unsafe { ImGui.SetDragDropPayload(InstancePlacer.PayloadType, &payload, (nuint)sizeof(ObjectsLibraryFrame.Payload)); }
+            ImGui.TextUnformatted($"{Icons.Globe} {entry.Name}");
+            ImGui.EndDragDropSource();
+        }
+
+        if (hovered && !ImGui.IsMouseDragging(ImGuiMouseButton.Left) && !ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId))
+            ImGui.SetTooltip($"{entry.Name}\n{KindName(entry.Kind)}  {entry.Folder}\n" + (source.OtherLevels > 0
+                ? LM.Get("GUI_AssetsBrowser_FromLevels", source.Level, source.OtherLevels) : LM.Get("GUI_AssetsBrowser_FromLevel", source.Level)));
+
+        if (!ImGui.BeginPopupContextItem("##asset_menu")) return;
+        ImGui.TextDisabled(entry.Name);
+        ImGui.Separator();
+        if (ImGui.MenuItem(LM.Get("GUI_GameAssets_Add"), "", false, !busy)) GameAssetCopies.Start(source.Asset, source.Level);
+        ImGui.Separator();
+        if (ImGui.MenuItem(LM.Get("GUI_AssetsBrowser_CopyName"))) ImGui.SetClipboardText(entry.FullName.Length > 0 ? entry.FullName : entry.Name);
+        if (ImGui.MenuItem(LM.Get("GUI_AssetsBrowser_CopyId"))) ImGui.SetClipboardText($"{entry.Id:X16}");
         ImGui.EndPopup();
     }
 
@@ -752,7 +813,7 @@ public sealed class AssetsBrowserFrame : DockedFrame
                 DrawWaveform(dl, waveform, min, max, KindColour(entry.Kind));
                 return;
         }
-        if (ThumbnailService.Supports(entry.Kind))
+        if (ThumbnailService.Supports(entry.Kind) && !entry.OtherLevel)
         {
             if (thumbnails.Get(entry) is { } thumbnail) { dl.AddImage(thumbnail, min, max); return; }
             if (thumbnails.StateOf(entry.Key) == ThumbnailService.State.Pending)
