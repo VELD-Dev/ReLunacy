@@ -45,10 +45,14 @@ public sealed class LevelArchive
     /// <summary>The archive holding <paramref name="name"/> (a file name, or a path's end such as default/region.dat), or null.</summary>
     private string? Locate(string name)
     {
-        if (_where.TryGetValue(name, out var known)) return known;
-        string? found = _archives.FirstOrDefault(a => PsarcRanges.Size(a, name) >= 0);
-        _where[name] = found;
-        return found;
+        // Copies and Assets Browser previews read a level from several threads.
+        lock (_where)
+        {
+            if (_where.TryGetValue(name, out var known)) return known;
+            string? found = _archives.FirstOrDefault(a => PsarcRanges.Size(a, name) >= 0);
+            _where[name] = found;
+            return found;
+        }
     }
 
     public long Size(string name) => Locate(name) is { } archive ? PsarcRanges.Size(archive, name) : -1;
