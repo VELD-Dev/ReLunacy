@@ -45,6 +45,7 @@ public static class Icons
     // Level assets (the editor's domain)
     public const string Cube = "\uf1b2";  // mobys
     public const string Cubes = "\uf1b3";  // ties
+    public const string Ghost = "\uf6e2";  // meshless objects
     public const string Image = "\uf03e";  // textures
     public const string Palette = "\uf53f";  // shaders / materials
     public const string VectorSquare = "\uf5cb";  // volumes
@@ -65,6 +66,12 @@ public static class Icons
     public const string Fire = "\uf06d";  // effects
     public const string Globe = "\uf0ac";  // sector boundary
     public const string Plane = "\uf072";  // fly height
+    public const string Flag = "\uf024";  // Clues
+    public const string Skull = "\uf54c";  // death Clues
+    public const string WandSparkles = "\ue2ca";  // FX controllers
+    public const string Smog = "\uf75f";  // fog
+    public const string LocationDot = "\uf3c5";  // location volumes
+    public const string Bolt = "\uf0e7";  // quick access
 
     // Lighting
     public const string Lightbulb = "\uf0eb";

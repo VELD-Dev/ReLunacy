@@ -223,9 +223,14 @@ jobs:
           --arg release "${{ github.server_url }}/${{ github.repository }}/releases/tag/nightly" \
           '
           def url(rid): ($assets | map(select(.name | contains("." + rid + "."))) | first | .browser_download_url) // null;
-          def button(text; rid): if url(rid) then {type: 2, style: 5, label: text, url: url(rid)} else empty end;
-          [button("Windows"; "win-x64"), button("Windows (ARM)"; "win-arm64"),
-           button("Linux"; "linux-x64"), button("Linux (ARM)"; "linux-arm64")] as $buttons
+          def size(rid): ($assets | map(select(.name | contains("." + rid + "."))) | first
+                          | (.size / 1000000)
+                          | (. * 100 | round / 100 | tostring)
+                          | if contains(".") then . + "00" | .[0:(index(".") + 3)] else . + ".00" end
+                         ) // null;
+          def button(text; rid): if url(rid) then {type: 2, style: 5, label: text + " ("+size(rid)+" MB)", url: url(rid)} else empty end;
+          [button("Windows"; "win-x64"), button("Windows ARM"; "win-arm64"),
+           button("Linux"; "linux-x64"), button("Linux ARM"; "linux-arm64")] as $buttons
           | {
               username: "GitHub",
               avatar_url: "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png",

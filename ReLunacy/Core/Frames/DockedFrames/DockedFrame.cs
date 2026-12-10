@@ -22,4 +22,8 @@ public abstract class DockedFrame : Frame
     // doesn't know about (PSArcExplorer, GameBrowserFrame, LevelDataFrame) just opens floating, same
     // as any ordinary ImGui window with no dock preference - draggable into a zone like any other.
     public override void RenderAsWindow(double deltaTime) => base.RenderAsWindow(deltaTime);
+
+    /// <summary>Where the frame first opens: a new split on that side of the central node (the 3D view's), or None to
+    /// tab into the central node itself (see LunaWindow.DockNewlyOpenedFrame).</summary>
+    internal virtual ImGuiDir DefaultDockSide => ImGuiDir.None;
 }

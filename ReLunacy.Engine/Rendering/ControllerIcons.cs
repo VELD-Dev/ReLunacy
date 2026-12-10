@@ -36,11 +36,17 @@ public static class ControllerIcons
         return failed;
     }
 
+    /// <summary>The layer of the icon file <paramref name="name"/>, or -1 when it is missing.</summary>
+    public static int IconNamed(string name)
+    {
+        if (Images == null) return -1;
+        int layer = Array.FindIndex(Files, f => f.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return layer >= 0 && Images[layer] != null ? layer : -1;
+    }
+
     /// <summary>The icon layer of a controller class in <paramref name="game"/>, or -1 when it has none.</summary>
     public static int IconOf(GameId? game, uint controllerClass)
     {
-        if (Images == null || ClassFields.IconName(game, controllerClass) is not { } name) return -1;
-        int layer = Array.FindIndex(Files, f => f.Equals(name, StringComparison.OrdinalIgnoreCase));
-        return layer >= 0 && Images[layer] != null ? layer : -1;
+        return ClassFields.IconName(game, controllerClass) is { } name ? IconNamed(name) : -1;
     }
 }

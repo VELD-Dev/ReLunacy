@@ -70,6 +70,7 @@ public class EditorSettings
     // Inverted so a settings file from before the cameras (and the other controllers) existed shows them.
     public bool HideCameras;
     public bool HideControllers;
+    public bool HideMeshless;
     // The hierarchy's Group by switch.
     public HierarchyGroupBy HierarchyGroupBy;
     public bool HidePaths;
@@ -146,9 +147,11 @@ public class EditorSettings
     public Vector4 SelectionOutlineColor;
     internal LunaLog.LogLevel LogLevel;
     public Dictionary<string, string> CustomShaders = [];
-    // The Asset Explorer's favourite assets per game (the game's id as the key): "M:" or "T:" and the asset's
+    // The Objects Library's favourite assets per game (the game's id as the key): "M:" or "T:" and the asset's
     // id in hex, Moby or Tie.
     public Dictionary<string, List<string>> AssetFavourites = [];
+    // The Mobys and Ties the user added to the Objects Library's Quick access, per game, keyed as AssetFavourites.
+    public Dictionary<string, List<string>> QuickAccess = [];
     // Dockspace layouts saved via View > Layout > Save Current Layout As... - each value is an ImGui
     // ini-settings blob (ImGui.SaveIniSettingsToMemoryS/LoadIniSettingsFromMemory), which captures
     // every dock node split and window dock assignment in one string. ActiveLayoutName is which of

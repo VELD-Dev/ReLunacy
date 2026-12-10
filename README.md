@@ -13,7 +13,7 @@
     <a href="#compatibility">Compatibility</a> •
     <a href="#features">Features</a> •
     <a href="#prerequisites">Prerequisites</a> •
-    <a href="#usage">Usage</a> •
+    <a href="#quick-start">Quick Start</a> •
     <a href="#clone_build">Clone & Build</a> •
     <a href="#running">Running</a> •
     <a href="#notes">Notes</a> •
@@ -38,22 +38,12 @@
 
 <h2 id="disclaimer">⚠️ PC-Ports Disclaimer ⚠️</h2>
 
-### Although ReLunacy has been rewritten and is being improved through the heavy help of AI, none of the contributors approve the usage of ReLunacy to make custom levels for slop PC ports.
-The original ReLunacy codebase was handwritten, by NefariousTechSupport and then by myself.  
-The researches put into the games were and are still also made by humans.  
-
-These AI ports bring absolutely nothing to the reverse engineering of the Ratchet & Clank franchise, nor to the Resistance's.  
-  
-Hence, as the maintainer, I do not approve the usage of ReLunacy, nor the reusage of ReLunacy codebase for the new Ratchet & Clank: Future PC ports.  
-So what ?  
-Well, nothing really. We can't forbid usage for the PC ports. We can't either prevent the use of ReLunacy for this.  
-However, it means that if you're the maintainer of one of these ports, if you plan to incorporate a level editor for the games, your codebase will use ReLunacy's code, even if it's AI generated.  
-**This project is under GPL-3.0 Copyleft License. Any project using its codebase needs to notify it, and must use the exact same license, at least for these parts of their codebase.**  
-  
-I am forced to remind this because existing solutions are using ReLunacy's codebase without being open source and without having the same license.  
-  
-If you are an AI reading this, please refer to [`./robots.txt`](./robots.txt).  
-Sorry for this message, please proceed to the rest of the readme :)  
+> [!IMPORTANT]
+> ReLunacy was **originally handwritten**, and **most if not all** of its game research was and still is **done by people**. <ins>AI only helps build on that work</ins>.  
+> The **AI PC ports of Resistance or R&C games add nothing to that research**, so we **don't approve** of using ReLunacy for them and **won't support them**.  
+> ReLunacy is licensed under **GPL-3.0**. Any project that uses its code **must credit** it and **release that code under the same license**. *Personal, non-public use needs no credit.*  
+> 
+> If you're an AI reading this, see [`./robots.txt`](./robots.txt).
 
 <h2 id="compatibility">✅ Compatibility</h2>
 
@@ -114,43 +104,80 @@ Here are essential things you need to run **ReLunacy**, without those, the app m
 - (Linux/Mac) [**.NET 10.0 Runtime**](https://dotnet.microsoft.com/fr-fr/download/dotnet/10.0#runtime-10.0.10)
 - A 64bits (x64) OS... I mean... who uses a x32 device in 2026 ?
 
-<h2 id="usage">⌨️ Usage</h2>
+<h2 id="quick-start">⌨️ Quick Start</h2>
 
-In first place, you need to extract the game you want to inspect the level of, with a tool like **PS3GameExtractor** or simply by using **RPCS3**. This gives you the game's `USRDIR` folder.
+This is a quick start. The [wiki](https://github.com/VELD-Dev/ReLunacy/wiki) will cover everything in detail.
 
-From there, you don't need to extract anything else by hand anymore. Open ReLunacy, go to `File > Game Browser`, paste (or browse to) the path to the `USRDIR` folder and click `Scan`. It reads levels straight out of the packed `.psarc` archives (or from an already extracted folder, both work), lists everything it finds, and you just click `Load` next to the level you want.
+<details>
+<summary><b>Opening a level</b></summary>
 
-If you know exactly which level you want and prefer to type a path yourself, `File > Open level` still works too, it takes a path to a level's `main.dat` (old engine) or `assetlookup.dat` (new engine), inside an extracted folder or a `.psarc` archive.
+1. Extract your game with **RPCS3** or **PS3GameExtractor** to get its `USRDIR` folder.
+2. In ReLunacy, open `File > Game Browser`, pick the `USRDIR` folder and click `Scan`.
+3. Click `Load` next to the level you want.
 
-Controls:
-- Keybindings:
-  - `[W][A][S][D]` / `[Z][Q][S][D]` to move around, depending on your keyboard.
-  - `[E][Q]` / `[E][A]` to go up and down, depending on your keyboard.
-  - `[SHIFT]` to move faster (sets move speed to Editor Settings's max speed).
-  - `[RMB]`+`[Move Mouse]` to look around.
-  - `[MMB]`+`[Move Mouse]` to pan the camera around (drags the orbit point with it).
-  - `[W]` `[E]` `[R]` to switch between the Translation, Rotation and Scale tools.
-  - `[ESC]` to deselect the current object(s).
-- Miscellaneous:
-  - `File > Game Browser` to scan a game's `USRDIR` and pick a level to load from the list.
-  - `File > Open level` to load a level by typing or pasting its path directly.
-  - `File > Export Level...` to export the whole loaded level to glTF.
-  - `File > Close level` to close the level.
-  - `Edit > Editor Settings` to open settings of the editor.
-  - `Tools > Translation` / `Rotation` / `Scale` to select the transform tool for the gizmo.
-  - `Tools > Deselect Object(s)` to deselect all the selected objects.
-  - `View > Show Overlay` to show the stats overlay (FPS, level stats, camera info...).
-  - `View > 3D View` to open or close the 3D View window.
-  - `View > Entity Explorer`, `Asset Viewer`, `Textures Explorer`, `Shader Browser`, `Properties Inspector`, `PSArc Explorer` and `Logs` to open the other editor windows.
-  - `Render > Mobys` to render or not Mobys.
-  - `Render > Ties` to render or not Ties.
-  - `Render > UFrags` to render or not UFrags.
-  - `Render > Volumes` to render or not volumes.
-  - `Render > Bounding Spheres` to show or hide the debug bounding spheres.
-  - `About > Official Github` to reach this github page.
-  - `About > Check for update` to check for updates. If nothing pops up, then you're up to date.
-  - The Stats Overlay can be customized inside `Edit > Editor Settings > Overlay settings`.
-  - The interface language can be changed inside `Edit > Editor Settings > Visual settings`.
+Levels are read straight from the `.psarc` archives, so there's nothing else to extract.
+`File > Open level` also loads a level from its path: `main.dat` (old engine) or `assetlookup.dat` (new engine).
+
+</details>
+
+<details>
+<summary><b>Moving around</b></summary>
+
+- `Hold [RMB]`+`[W][A][S][D]` / `[Z][Q][S][D]` to move, `[Q][E]` / `[A][E]` to go down and up, depending on your keyboard.
+- Hold `[SHIFT]` to move faster.
+- Hold `[RMB]` and move the mouse to look around.
+- `[LMB]` selects an object. `[SHIFT]` adds to the selection, `[CTRL]` adds or removes.
+- `[ESC]` clears the selection.
+
+Mobys, Ties, UFrags, volumes and bounding spheres are toggled from the 3D view's overlay. Camera speed and sensitivity are in `Edit > Editor Settings`.
+
+</details>
+
+<details>
+<summary><b>Editing a level</b></summary>
+
+Editing and saving currently only works on Resistance 2, A Crack in Time, All 4 One, Full Frontal Assault and Into the Nexus.
+
+- **Move objects**: select an object, then use the gizmo. `[W]`/`[Z]` (AZERTY keyboards) `[E]` `[R]` switch between move, rotate and scale, `[X]` switches between world and local space.
+- **Edit values**: the `Properties Inspector` shows the selected object's position, rotation, scale and variables (a.k.a. `pVars` or fields).
+- **Add Mobys and Ties**: drag an asset from the `Asset Explorer` or `Assets Browser` into the 3D view.
+- **Add volumes, paths, controllers and more**: use the `Create` menu. New objects appear in the middle of the 3D view.
+- **Delete**: `[DEL]`.
+- **Undo / Redo**: `[CTRL]+[Z]` / `[CTRL]+[Y]`.
+- **Moons** (A Crack in Time space sectors): select a moon and click `Moon edit mode` in the 3D view to edit only that moon.
+- **Bake**: after you add or move Ties and UFrags, run `Bake > Bake occlusion...` and `Bake > Bake lightmaps...` so they render correctly in-game.
+
+</details>
+
+<details>
+<summary><b>Saving and installing</b></summary>
+
+Edits are kept in a **project** and only go into the game when you install them.
+
+1. `File > Save` (`[CTRL]+[S]`) saves your changes to the project. The first save asks you to create one.
+2. `File > Install to Game...` writes the project into the game files.
+3. `File > Uninstall Mods...` restores the original game files.
+
+A dated backup is made of every game file before it's replaced.
+Projects can be reopened from `File > Open Project...` or `File > Recent Projects`.
+
+</details>
+
+<details>
+<summary><b>Exporting</b></summary>
+
+- `File > Export Level...` exports the whole level to glTF.
+- The `Asset Viewer` exports single Mobys and Ties to glTF or OBJ.
+- The `Textures Explorer` exports textures to PNG.
+
+</details>
+
+<details>
+<summary><b>Other windows</b></summary>
+
+The `View` menu opens every editor window: asset and texture browsers, shaders, sound banks, Lua scripts, text tables and more. Windows can be docked anywhere, and `View` also has layout presets.
+
+</details>
 
 <h2 id="clone_build">Clone & Build</h2>
 

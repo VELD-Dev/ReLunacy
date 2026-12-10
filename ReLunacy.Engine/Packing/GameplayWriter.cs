@@ -206,8 +206,14 @@ public static partial class GameplayWriter
         }
 
         var goneFromFiles = new List<string>();
+        // Files the asset registrations and the Tie writers changed, which the next step reads instead of the originals.
+        var current = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        byte[]? ReadNow(string name) => current.TryGetValue(name, out var held) ? held
+            : plan.Entries.TryGetValue(name, out var planned) ? planned : files.ReadOriginal(name);
         if (!files.isOld)
         {
+            // Shaders, textures and copied Moby classes first: the new Mobys below index the classes' region.dat entries.
+            RegisterPendingAssets(regions, ReadNow, plan, current, afterSave);
             var budgeted = new List<GpPriusDocument>();
             byte[]? gameplayNow = null;
             foreach (var region in regions)
@@ -220,7 +226,7 @@ public static partial class GameplayWriter
                 var gameplayBefore = gameplayNow;
                 byte[]? metadataBefore = plan.Entries.GetValueOrDefault($"{region.RegionName}/metadata.dat");
                 original = RenameLayers(files, region, original, plan, ref gameplayNow, layerChanges, layerProblems);
-                var structure = GameplayStructure.Apply(original, files.ReadOriginal($"{region.RegionName}/region.dat"), region,
+                var structure = GameplayStructure.Apply(original, ReadNow($"{region.RegionName}/region.dat"), region,
                     plan.Entries.TryGetValue($"{region.RegionName}/metadata.dat", out var renamedMeta) ? renamedMeta : files.ReadOriginal($"{region.RegionName}/metadata.dat"), gameplayNow ?? files.ReadOriginal("gameplay.dat"));
                 if (structure?.Metadata is { } metadata) plan.Entries[$"{region.RegionName}/metadata.dat"] = metadata;
                 if (structure?.Gameplay is { } gameplayLayers) gameplayNow = gameplayLayers;
@@ -327,7 +333,6 @@ public static partial class GameplayWriter
         // Ties and UFrags: every region's zones are in one file (zones.dat, or the old engine's main.dat).
         var ties = regions.SelectMany(r => r.Zones).SelectMany(z => z.TieInstances.Entities).OfType<EntityTie>().Distinct().ToList();
         var ufrags = regions.SelectMany(r => r.Zones).SelectMany(z => z.UFrags.Entities).OfType<EntityUFrag>().ToList();
-        var current = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         string zonesName = ZoneWriter.FileName(files.isOld);
         if (!files.IsFallOfMan && ties.Count + ufrags.Count > 0 && files.ReadOriginal(zonesName) is { } zones)
         {

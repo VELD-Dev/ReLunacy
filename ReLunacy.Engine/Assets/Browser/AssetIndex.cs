@@ -34,6 +34,12 @@ public sealed class AssetIndexSources
     public string? LevelPath { get; init; }
     public IReadOnlyDictionary<ulong, AuthoredTextureRecord> AuthoredTextures { get; init; } =
         new Dictionary<ulong, AuthoredTextureRecord>();
+
+    /// <summary>The game's levels' Mobys and Ties (<see cref="GameAssetCatalog"/>); those this level lacks are listed too.</summary>
+    public IReadOnlyList<GameLevelAssets>? GameAssets { get; init; }
+
+    /// <summary>The open level's folder name, whose own entry in <see cref="GameAssets"/> is skipped.</summary>
+    public string? LevelName { get; init; }
 }
 
 /// <summary>
@@ -61,7 +67,11 @@ public sealed class AssetIndex
         _sources = sources;
         Root = new AssetFolder("", "", null);
         _folders[""] = Root;
-        foreach (var entry in entries) _byKey.TryAdd(entry.Key, entry);
+        foreach (var entry in entries)
+        {
+            _byKey.TryAdd(entry.Key, entry);
+            if (entry is { Kind: AssetKind.Moby or AssetKind.Tie, OtherLevel: false, FullName.Length: > 0 }) _classPaths.Add((entry.Kind, entry.FullName));
+        }
         Entries = [.. _byKey.Values.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase)];
         foreach (var entry in Entries) FolderAt(entry.Folder).Entries.Add(entry);
         Finish(Root);
@@ -74,6 +84,17 @@ public sealed class AssetIndex
 
     public bool TryGet(AssetKey key, out AssetEntry entry) => _byKey.TryGetValue(key, out entry!);
     public AssetEntry? Get(AssetKey key) => _byKey.GetValueOrDefault(key);
+
+    /// <summary>The level holds this class of another level, or a copy of it (a copied Tie takes a TUID of its own, so its name path
+    /// tells it).</summary>
+    public bool Holds(GameAsset asset)
+    {
+        var kind = asset.Kind == GameAssetKind.Moby ? AssetKind.Moby : AssetKind.Tie;
+        if (Get(new AssetKey(kind, asset.Tuid)) is { OtherLevel: false }) return true;
+        return asset.Path.Length > 0 && _classPaths.Contains((kind, asset.Path));
+    }
+
+    private readonly HashSet<(AssetKind, string)> _classPaths = [];
 
     /// <summary>The folder at a '/'-separated path, or null.</summary>
     public AssetFolder? Folder(string path) => _folders.GetValueOrDefault(path.Trim('/'));
@@ -322,7 +343,42 @@ public sealed class AssetIndex
                     Detail = script.Draft ? "draft" : "", Tag = script,
                 });
 
+        AddGameAssets(sources, entries);
         return new AssetIndex(sources, entries);
+    }
+
+    /// <summary>The Mobys and Ties of the game's other levels that this level lacks, once each, from the first level that has it.</summary>
+    private static void AddGameAssets(AssetIndexSources sources, List<AssetEntry> entries)
+    {
+        if (sources.GameAssets is not { } levels) return;
+        var level = sources.Level;
+        var pendingMobys = sources.Regions.SelectMany(r => r.PendingMobyClasses).Select(c => c.Tuid).ToHashSet();
+        // A copied Tie has a TUID of its own: the level's classes are matched by name path too.
+        var paths = entries.Where(e => e.Kind is AssetKind.Moby or AssetKind.Tie && e.FullName.Length > 0)
+            .Select(e => (e.Kind, e.FullName)).ToHashSet();
+        var found = new Dictionary<(GameAssetKind, ulong), (GameAsset Asset, string Level, int Count)>();
+        foreach (var l in levels)
+        {
+            if (string.Equals(l.Level, sources.LevelName, StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var a in l.Assets)
+            {
+                bool here = (a.Kind == GameAssetKind.Moby ? level.MobyLibrary.Contains(a.Tuid) || pendingMobys.Contains(a.Tuid) : level.TieLibrary.Contains(a.Tuid))
+                    || a.Path.Length > 0 && paths.Contains((a.Kind == GameAssetKind.Moby ? AssetKind.Moby : AssetKind.Tie, a.Path));
+                if (here) continue;
+                found[(a.Kind, a.Tuid)] = found.TryGetValue((a.Kind, a.Tuid), out var known) ? known with { Count = known.Count + 1 } : (a, l.Level, 1);
+            }
+        }
+        foreach (var (asset, from, count) in found.Values)
+        {
+            var kind = asset.Kind == GameAssetKind.Moby ? AssetKind.Moby : AssetKind.Tie;
+            var (folder, name) = SplitPath(asset.Path.Length > 0 ? asset.Path : null, $"{UnsortedFolder}/{kind}s", asset.Name);
+            entries.Add(new AssetEntry
+            {
+                Key = new(kind, asset.Tuid), Name = name, FullName = asset.Path, Folder = folder, Loaded = false,
+                Source = AssetSource.OtherLevel, Detail = count > 1 ? $"{from} (+{count - 1})" : from,
+                Tag = new GameAssetRef(asset, from, count - 1),
+            });
+        }
     }
 
     /// <summary>A script's id: FNV-1a of its archive path, ignoring case as the archives do.</summary>

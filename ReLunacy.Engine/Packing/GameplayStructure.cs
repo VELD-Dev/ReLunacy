@@ -269,6 +269,7 @@ public static class GameplayStructure
                 case EntityMoby moby:
                 {
                     int? template = made.SettingsTemplate is { } t && handles.Find(t) is { } ti ? ti.Index : null;
+                    var copied = region.FindPendingMobyClass(made.AssetId);
                     var spec = new GpMobySpec(made.Layer, moby.Name, moby.Transform.Translation, GameplayWriter.ToEuler(moby.Transform.Rotation), moby.Transform.Scale.X)
                     {
                         ClassTuid = made.AssetId,
@@ -276,7 +277,9 @@ public static class GameplayStructure
                         DisplayDistance = moby.DisplayDistance >= 0 ? moby.DisplayDistance : null,
                         UpdateDistance = moby.UpdateDistance >= 0 ? moby.UpdateDistance : null,
                         Settings = region.ClassDefaults.Moby(made.AssetId) is { } classDefault ? FromDefault(classDefault, moby.Settings)
+                            : copied != null ? (moby.Settings.Length >= 4 ? GpSettingsSource.Own : GpSettingsSource.None)
                             : made.SettingsTemplate != null ? GpSettingsSource.Template : GpSettingsSource.None,
+                        OwnSettings = copied?.BlockWith(OwnSettings(doc, moby.Settings, moby.References)),
                         Tuid = given,
                     };
                     r = doc.AppendMoby(spec, regionDat ?? [], Random.Shared);
@@ -289,8 +292,15 @@ public static class GameplayStructure
                     if (volume.BaseVolume.Clue is { } c)
                     {
                         int? template = volume.Assigned?.SettingsTemplate is EntityVolume { BaseVolume.Clue: { } tc } && handles.Find(tc) is { } ti ? ti.Index : null;
-                        var source = region.ClassDefaults.Clue(c.Class) is { } classDefault ? FromDefault(classDefault, c.Settings) : GpSettingsSource.Template;
-                        clue = new GpClueSpec(c.Name, c.Class) { Template = template, Settings = source, Tuid = c.Tuid != 0 && !doc.AllTuids().Contains(c.Tuid) ? c.Tuid : null };
+                        // A class no Clue of the file has: its own bytes (ClassDefaults.Fresh), in a block of its own.
+                        bool copyable = template != null || existing.OfType<EntityVolume>().Any(v => v.BaseVolume.Clue?.Class == c.Class);
+                        var source = region.ClassDefaults.Clue(c.Class) is { } classDefault ? FromDefault(classDefault, c.Settings)
+                            : copyable ? GpSettingsSource.Template : GpSettingsSource.Own;
+                        clue = new GpClueSpec(c.Name, c.Class)
+                        {
+                            Template = template, Settings = source, OwnSettings = OwnSettings(doc, c.Settings, c.References),
+                            Tuid = c.Tuid != 0 && !doc.AllTuids().Contains(c.Tuid) ? c.Tuid : null,
+                        };
                     }
                     r = doc.AppendVolume(spec, clue, Random.Shared);
                     if (r.Applied && r.CreatedClue is { } createdClue && volume.BaseVolume.Clue is { } cl) handles.Track(cl, createdClue);
@@ -306,17 +316,17 @@ public static class GameplayStructure
                 {
                     var templateEntity = controller.Assigned?.SettingsTemplate as EntityController
                         ?? existing.OfType<EntityController>().FirstOrDefault(c => c.Controller.Class == controller.Controller.Class);
-                    if (templateEntity == null || handles.Find(templateEntity) is not { } ti)
-                    {
-                        problems.Add($"{Label(e)}: no controller of its class in the file to copy, not saved");
-                        continue;
-                    }
+                    int templateIndex = templateEntity != null && handles.Find(templateEntity) is { } ti ? ti.Index : -1;
+                    // A class no controller of the file has: its own bytes (ClassDefaults.Fresh), in a block of its own.
+                    var source = templateIndex < 0 ? GpSettingsSource.Own
+                        : region.ClassDefaults.Controller(controller.Controller.Class) is { } classDefault ? FromDefault(classDefault, controller.Controller.Settings)
+                        : GpSettingsSource.Template;
                     var scale = controller is EntityCamera ? Vector3.One : controller.Transform.Scale;
-                    r = doc.AppendController(new GpControllerSpec(made.Layer, controller.Name, ti.Index, controller.Transform.Translation,
+                    r = doc.AppendController(new GpControllerSpec(made.Layer, controller.Name, templateIndex, controller.Transform.Translation,
                         GameplayWriter.ToEuler(controller.Transform.Rotation), scale)
                     {
-                        Settings = region.ClassDefaults.Controller(controller.Controller.Class) is { } classDefault
-                            ? FromDefault(classDefault, controller.Controller.Settings) : GpSettingsSource.Template,
+                        Settings = source,
+                        OwnSettings = OwnSettings(doc, controller.Controller.Settings, controller.Controller.References),
                         Tuid = given,
                     }, Random.Shared);
                     break;
@@ -507,6 +517,17 @@ public static class GameplayStructure
         }
         result.Bytes = bytes;
         return result;
+    }
+
+    /// <summary>A new instance's struct as its own block takes it: in a pooled file (All 4 One, Into the Nexus) its reference
+    /// words zero, the settings pass then giving each a pool entry (GpPriusDocument.WritePooledStruct); else as it is.</summary>
+    private static byte[] OwnSettings(GpPriusDocument doc, byte[] settings, IReadOnlyList<Assets.LevelElements.ClueReference> references)
+    {
+        if (!doc.Pooled) return settings;
+        byte[] bytes = (byte[])settings.Clone();
+        foreach (var r in references)
+            if (!r.InList && r.Offset >= 4 && r.Offset + 4 <= bytes.Length) Array.Clear(bytes, r.Offset, 4);
+        return bytes;
     }
 
     /// <summary>Where a new instance's settings go when its class has a default (0x25030): as retail does for an instance

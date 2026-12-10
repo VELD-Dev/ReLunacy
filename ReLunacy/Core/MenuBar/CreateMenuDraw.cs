@@ -12,7 +12,7 @@ namespace ReLunacy.MenuBar;
 
 /// <summary>
 /// The Create menu: a volume, a path or a controller, made at the surface in the middle of the 3D view and selected
-/// (InstancePlacer). Needs a new-engine level and the 3D view open. Assets are placed from the Asset Explorer.
+/// (InstancePlacer). Needs a new-engine level and the 3D view open. Assets are placed from the Objects Library.
 /// </summary>
 internal static class CreateMenuDraw
 {
@@ -54,24 +54,7 @@ internal static class CreateMenuDraw
 
         if (ImGui.BeginMenu($"{Icons.Gear}  {LM.Get("GUI_Create_Controller")}", enabled && InstancePlacer.TargetRegion() != null))
         {
-            var classes = InstancePlacer.ControllerClasses(InstancePlacer.TargetRegion()!);
-            if (classes.Count == 0) ImGui.TextDisabled(LM.Get("GUI_Create_NoClasses"));
-            bool separated = false;
-            foreach (var (template, label, isCamera) in classes)
-            {
-                if (!isCamera && !separated && classes.Any(c => c.IsCamera))
-                {
-                    ImGui.Separator();
-                    separated = true;
-                }
-                if (!ImGui.MenuItem(label)) continue;
-                var place = view!.CentrePlacement();
-                // A camera looks the way the view does: its local +Z is where it looks.
-                Quaternion? rotation = isCamera
-                    ? Quaternion.CreateFromRotationMatrix(Matrix4x4.CreateWorld(Vector3.Zero, -place.Forward, Vector3.UnitY))
-                    : view.MoonRotation(place.Point);
-                InstancePlacer.CreateController(template, place.Point, rotation);
-            }
+            ControllerItems(view!);
             ImGui.EndMenu();
         }
         if (ImGui.BeginMenu($"{Icons.Lightbulb}  {LM.Get("GUI_Create_BakeLight")}", enabled))
@@ -94,5 +77,42 @@ internal static class CreateMenuDraw
         if (LunaWindow.IsSpaceSector && ImGui.MenuItem($"{Icons.Globe}  {LM.Get("GUI_Create_Moon")}", "", false, enabled && CreateMoonModal.Available))
             CreateMoonModal.Open();
         ImGui.EndMenu();
+    }
+
+    /// <summary>The controller classes as menu items, the region's first (cameras first), the game's others in a submenu;
+    /// the one picked is made in the middle of the view.</summary>
+    internal static void ControllerItems(View3D view)
+    {
+        if (InstancePlacer.TargetRegion() is not { } region) return;
+        var classes = InstancePlacer.ControllerClasses(region);
+        if (classes.Count == 0) ImGui.TextDisabled(LM.Get("GUI_Create_NoClasses"));
+        var here = classes.Where(c => c.Option.Template != null).ToList();
+        bool separated = false;
+        foreach (var (option, label) in here)
+        {
+            if (!option.IsCamera && !separated && here.Any(c => c.Option.IsCamera))
+            {
+                ImGui.Separator();
+                separated = true;
+            }
+            if (ImGui.MenuItem(label)) Create(view, option);
+        }
+        var others = classes.Where(c => c.Option.Template == null).ToList();
+        if (others.Count == 0) return;
+        if (here.Count > 0) ImGui.Separator();
+        if (!ImGui.BeginMenu(LM.Get("GUI_Create_OtherClasses"))) return;
+        foreach (var (option, label) in others)
+            if (ImGui.MenuItem(label)) Create(view, option);
+        ImGui.EndMenu();
+    }
+
+    private static void Create(View3D view, ClassOption option)
+    {
+        var place = view.CentrePlacement();
+        // A camera looks the way the view does: its local +Z is where it looks.
+        Quaternion? rotation = option.IsCamera
+            ? Quaternion.CreateFromRotationMatrix(Matrix4x4.CreateWorld(Vector3.Zero, -place.Forward, Vector3.UnitY))
+            : view.MoonRotation(place.Point);
+        InstancePlacer.CreateController(option, place.Point, rotation);
     }
 }

@@ -12,7 +12,7 @@ namespace ReLunacy.Core.Placement;
 /// <summary>Which asset family a dragged asset is from. UFrags are not placeable.</summary>
 public enum PlaceableKind { Moby, Tie }
 
-/// <summary>What the Asset Explorer drags: an asset class by kind and id.</summary>
+/// <summary>What the Objects Library drags: an asset class by kind and id.</summary>
 public readonly record struct DraggedAsset(PlaceableKind Kind, ulong Id);
 
 /// <summary>
@@ -80,12 +80,64 @@ public static class InstancePlacer
         return entity;
     }
 
-    public static Entity? CreateController(GameplayController template, Vector3 position, Quaternion? rotation = null)
+    public static Entity? CreateController(ClassOption option, Vector3 position, Quaternion? rotation = null)
     {
         if (!Available || TargetRegion() is not { } region) return null;
-        var entity = region.CreateController(template, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
+        var entity = region.CreateController(option, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
         Commit(region, entity, "GUI_Undo_Create");
         return entity;
+    }
+
+    /// <summary>The region's Clue class of that name (ClueFallToDeath or FallToDeath), else of that number; null when it has none.</summary>
+    public static ClassOption? ClueClass(EntityRegion region, string name, uint cls)
+    {
+        var options = region.ClueClassOptions();
+        return options.FirstOrDefault(o => o.ClassName is { } n && (n.Equals(name, StringComparison.OrdinalIgnoreCase)
+                   || n.Equals("Clue" + name, StringComparison.OrdinalIgnoreCase)))
+               ?? options.FirstOrDefault(o => o.Class == cls);
+    }
+
+    /// <summary>A box volume with a new Clue of <paramref name="option"/>, as one undo step.</summary>
+    public static Entity? CreateClue(ClassOption option, Vector3 position, Quaternion? rotation = null)
+    {
+        if (!Available || TargetRegion() is not { } region) return null;
+        var volume = region.CreateVolume(VolumeShape.Box, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
+        region.Add(volume);
+        region.SetClueClass(volume, option);
+        CommitAdded(region, [volume], "GUI_Undo_Create");
+        return volume;
+    }
+
+    /// <summary>The region's controller class of that number (one it has, else one of the game's), null when there is none
+    /// it can make.</summary>
+    public static ClassOption? ControllerClass(EntityRegion region, uint cls) =>
+        region.ControllerClassOptions().FirstOrDefault(o => o.Class == cls);
+
+    /// <summary>Where a controller of the class names its volume: the word the class's existing controller names its own,
+    /// else the class's first Volume field; null when neither says.</summary>
+    public static int? VolumeField(EntityRegion region, ClassOption option) =>
+        (option.Template as EntityController)?.Controller.References.FirstOrDefault(r => r.Kind == "Volume" && !r.InList)?.Offset
+        ?? ClassFields.Of(region.Game, option.Class).FirstOrDefault(f => f.Kind == ClassFieldKind.Reference && f.TypeName == "Volume")?.Offset;
+
+    /// <summary>A controller of the class with a new box volume it names at its <see cref="VolumeField"/>, both at
+    /// <paramref name="position"/>, as one undo step. The volume takes the shape and size of the existing controller's.</summary>
+    public static Entity? CreateControllerWithVolume(ClassOption option, Vector3 position, Quaternion? rotation = null)
+    {
+        if (!Available || TargetRegion() is not { } region || VolumeField(region, option) is not { } offset) return null;
+        ushort? layer = region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity);
+        var template = (option.Template as EntityController)?.Controller;
+        var link = template?.References.FirstOrDefault(r => r.Kind == "Volume" && !r.InList);
+        var model = link == null ? null : region.Volumes.Entities.OfType<EntityVolume>().FirstOrDefault(v => v.BaseVolume.Index == link.Index);
+        var volume = region.CreateVolume(model?.BaseVolume.Shape ?? VolumeShape.Box, position, rotation, layer);
+        if (model != null) volume.SetScale(model.scale);
+        var controller = region.CreateController(option, position, rotation, layer);
+        controller.Controller.References = [.. controller.Controller.References.Where(r => r.Offset != offset),
+            new ClueReference(offset, "Volume", volume.Name, volume.BaseVolume.Index)];
+        region.Add(volume);
+        region.Add(controller);
+        region.SyncHandles();
+        CommitAdded(region, [controller, volume], "GUI_Undo_Create");
+        return controller;
     }
 
     /// <summary>A bake light (editor only, kept in the project) at <paramref name="position"/>, in the layer of the selection;
@@ -240,17 +292,13 @@ public static class InstancePlacer
         }, problem));
     }
 
-    /// <summary>The controller classes the region has, each with the controller its settings are copied from, cameras
-    /// together with the class they are of.</summary>
-    public static IReadOnlyList<(GameplayController Template, string Label, bool IsCamera)> ControllerClasses(EntityRegion region)
-    {
-        var game = LunaWindow.Instance.Level?.GameDefinition?.Id;
-        return [.. region.Controllers
-            .Where(c => c.Settings.Length >= 4)
-            .GroupBy(c => c.Class)
-            .Select(g => (Template: g.First(), Label: g.First().ClassName ?? ClassFields.ClassName(game, g.Key) ?? $"0x{g.Key:X}", IsCamera: g.First().IsCamera))
-            .OrderBy(c => !c.IsCamera).ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase)];
-    }
+    /// <summary>The controller classes a new controller can have, cameras first: the region's, then the game's others
+    /// (<see cref="ClassOption.Template"/> null).</summary>
+    public static IReadOnlyList<(ClassOption Option, string Label)> ControllerClasses(EntityRegion region) =>
+        [.. region.ControllerClassOptions()
+            .Where(o => o.Template is not EntityController t || t.Controller.Settings.Length >= 4)
+            .Select(o => (Option: o, Label: o.ClassName ?? ClassFields.ClassName(region.Game, o.Class) ?? $"0x{o.Class:X}"))
+            .OrderBy(c => c.Option.Template == null).ThenBy(c => !c.Option.IsCamera).ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The region holding an instance of the files (a path's key counts as its path).</summary>
     private static EntityRegion? RegionOf(Entity entity)
@@ -345,20 +393,27 @@ public static class InstancePlacer
     private static void Commit(EntityRegion region, Entity entity, string label)
     {
         region.Add(entity);
-        AfterChange([entity]);
-        SelectionManager.Singleton.Select(entity);
+        CommitAdded(region, [entity], label);
+    }
+
+    /// <summary>Selects the first of instances just added and records the step that takes them all out again.</summary>
+    private static void CommitAdded(EntityRegion region, IReadOnlyList<Entity> entities, string label)
+    {
+        AfterChange(entities);
+        SelectionManager.Singleton.Select(entities[0]);
         UndoManager.Singleton.Push(LM.Get(label),
             () =>
             {
-                region.Remove(entity);
-                AfterChange([entity]);
-                if (entity.selected) SelectionManager.Singleton.Deselect();
+                foreach (var entity in entities) region.Remove(entity);
+                AfterChange(entities);
+                if (entities.Any(e => e.selected)) SelectionManager.Singleton.Deselect();
             },
             () =>
             {
-                region.Add(entity);
-                AfterChange([entity]);
-                SelectionManager.Singleton.Select(entity);
+                foreach (var entity in entities) region.Add(entity);
+                if (entities.Count > 1) region.SyncHandles();
+                AfterChange(entities);
+                SelectionManager.Singleton.Select(entities[0]);
             });
     }
 

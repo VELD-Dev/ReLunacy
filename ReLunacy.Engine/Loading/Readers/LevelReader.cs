@@ -28,6 +28,7 @@ public sealed class LevelReader
     // Every class read goes through the level's file streams; the libraries share this lock.
     private readonly object _fileLock = new();
     private AssetLibrary<Assets.Mobys.Moby> _mobys = AssetLibrary<Assets.Mobys.Moby>.FromLoaded([]);
+    private MobyReader? _mobyReader;
     private AssetLibrary<Assets.Ties.Tie> _ties = AssetLibrary<Assets.Ties.Tie>.FromLoaded([]);
     private AssetLibrary<Assets.Shrubs.Shrub> _shrubs = AssetLibrary<Assets.Shrubs.Shrub>.FromLoaded([]);
     private Dictionary<ulong, Assets.Levels.Zone> _zones = [];
@@ -98,7 +99,7 @@ public sealed class LevelReader
             using var descriptor = new MemoryStream(metadata, writable: false);
             using var payload = new MemoryStream(t.Chain, writable: false);
             var stream = new StreamHelper(payload, StreamHelper.Endianness.Big);
-            bool split = t.MipCount > 1;
+            bool split = pending.Split;
             int residentOffset = split ? t.Mip0Size : 0;
             var texture = new Textures.Texture(new StreamHelper(descriptor, StreamHelper.Endianness.Big))
             {
@@ -125,10 +126,11 @@ public sealed class LevelReader
             {
                 foreach (var texture in pending.Textures)
                 {
+                    if (_textureShaderLoader.Textures.ContainsKey(texture.Tuid)) continue;
                     StageTexture(texture);
                     loaded.Add(texture.Tuid);
                 }
-                var shader = _textureShaderLoader.ReadPendingShader(pending.Bytes, pending.Tuid)
+                var shader = _textureShaderLoader.ReadPendingShader(pending.Bytes, pending.Tuid, allowUnresolved: pending.Copied)
                     ?? throw new InvalidDataException("The generated shader could not be read.");
                 _textureShaderLoader.Shaders.Add(pending.Tuid, shader);
             }
@@ -185,8 +187,8 @@ public sealed class LevelReader
         // New engine: only the tables - each class is read when a region places it. Old engine: all
         // of them, the only way its index- and offset-keyed instances can be resolved.
         progress?.Begin(LoadPhase.Mobys);
-        _mobys = new MobyReader(_fileManager, _materialReader, _debugReader, animationReader) { ReadCollision = crackInTime }
-            .CreateLibrary(_fileLock, progress);
+        _mobyReader = new MobyReader(_fileManager, _materialReader, _debugReader, animationReader) { ReadCollision = crackInTime };
+        _mobys = _mobyReader.CreateLibrary(_fileLock, progress);
         progress?.Begin(LoadPhase.Ties);
         _ties = new TieReader(_fileManager, _materialReader, _debugReader) { CrackInTimeLayout = crackInTime, Resistance2Layout = resistance2 }
             .CreateLibrary(_fileLock, progress);
@@ -417,6 +419,64 @@ public sealed class LevelReader
 
     /// <summary>Drops a class <see cref="AddPendingTie"/> listed.</summary>
     public void RemovePendingTie(ulong tuid) => _ties.RemovePending(tuid);
+
+    /// <summary>A Moby class copied from another level, in the level's Moby library until the level is read again (as
+    /// <see cref="AddPendingTie"/>). Its shaders must be staged first. Null when the class does not read.</summary>
+    public Assets.Mobys.Moby? AddPendingMoby(Packing.PendingMobyClass pending)
+    {
+        if (_fileManager.isOld || _mobyReader == null) return null;
+        Assets.Mobys.Moby moby;
+        lock (_fileLock) moby = _mobyReader.ReadContainer(pending.Container, pending.Tuid);
+        _mobys.AddPending(pending.Tuid, moby);
+        return moby;
+    }
+
+    public void RemovePendingMoby(ulong tuid) => _mobys.RemovePending(tuid);
+
+    /// <summary>
+    /// Reads a class copied from another level (<see cref="Packing.AssetCopier"/>) for a look at it, a thumbnail, and leaves the level
+    /// as it was: the copy's shaders and textures the level lacks are loaded for the read and for <paramref name="use"/>, then dropped.
+    /// <paramref name="use"/> gets the Moby or Tie, never listed in the level's libraries.
+    /// </summary>
+    public void Preview(Packing.AssetCopy copy, Action<object> use)
+    {
+        if (_fileManager.isOld || copy.Problem != null) return;
+        lock (_fileLock)
+        {
+            var shaders = new List<ulong>();
+            var textures = new List<ulong>();
+            try
+            {
+                foreach (var pending in copy.Shaders)
+                {
+                    if (_textureShaderLoader.Shaders.ContainsKey(pending.Tuid)) continue;
+                    foreach (var texture in pending.Textures)
+                    {
+                        if (_textureShaderLoader.Textures.ContainsKey(texture.Tuid)) continue;
+                        StageTexture(texture);
+                        textures.Add(texture.Tuid);
+                    }
+                    if (_textureShaderLoader.ReadPendingShader(pending.Bytes, pending.Tuid, allowUnresolved: true) is not { } shader) continue;
+                    _textureShaderLoader.Shaders.Add(pending.Tuid, shader);
+                    shaders.Add(pending.Tuid);
+                }
+                if (copy.Moby is { } moby && _mobyReader != null) use(_mobyReader.ReadContainer(moby.Container, moby.Tuid));
+                else if (copy.Tie is { Render.Problem: null } tie)
+                {
+                    var reader = new TieReader(_fileManager, _materialReader, _debugReader)
+                    {
+                        CrackInTimeLayout = _gameDefinition?.Id == Games.GameId.ACrackInTime,
+                    };
+                    use(reader.ReadClass(tie.Render.Bytes, tie.Tuid));
+                }
+            }
+            finally
+            {
+                foreach (ulong id in shaders) _textureShaderLoader.Shaders.Remove(id);
+                foreach (ulong id in textures) _textureShaderLoader.Textures.Remove(id);
+            }
+        }
+    }
 
     public IReadOnlyDictionary<ulong, Assets.Mobys.Moby> Mobys => _mobys.Loaded;
     public IReadOnlyDictionary<ulong, Assets.Ties.Tie> Ties => _ties.Loaded;

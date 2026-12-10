@@ -13,6 +13,11 @@ public sealed class PendingTexture
     public string Name => Texture.Name;
     /// <summary>The id a shader names it by (0x5D00 / 0x5A00): the TUID's low word.</summary>
     public uint Id => (uint)Tuid;
+    /// <summary>Read from another level (<see cref="AssetCopier"/>): written in its own format, mip 0 split off only when the source
+    /// level had it in highmips.dat.</summary>
+    public bool Copied { get; init; }
+    /// <summary>Mip 0 goes to highmips.dat, the rest to textures.dat.</summary>
+    public bool Split => Copied ? Texture.Mip0Size > 0 : Texture.MipCount > 1;
 }
 
 /// <summary>A shader the editor made (<see cref="TieShaderFactory"/>) that is not in the level's files yet, with the new textures it
@@ -33,6 +38,10 @@ public sealed class PendingShader
     public required TieShaderCandidate Candidate { get; init; }
     /// <summary>Created independently of a model, so removing a pending Tie does not remove it.</summary>
     public bool Standalone { get; init; }
+    /// <summary>Read from another level (<see cref="AssetCopier"/>).</summary>
+    public bool Copied { get; init; }
+    /// <summary>Texture ids it binds that no level lists: the game's shared textures, written as they are.</summary>
+    public HashSet<uint> OutsideTextureIds { get; init; } = [];
 }
 
 public sealed class ShaderRegistration

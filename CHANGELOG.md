@@ -35,7 +35,14 @@ Because the European date format is better, please keep date format like this: `
   - Animated textures, and textures sampled like on the console.
   - HDR rendering with an exposure setting (Render > Tonemap).
 - New animation support, by @Fianshoo in PRs #59 and #60.
-- New Asset Explorer (View menu): drag Mobys and Ties into the 3D view to place them. Favourites are listed first.
+- New Objects Library (View menu), left of the 3D view: drag Mobys and Ties into the 3D view to place them. Favourites are listed first.
+  - Quick access to Clues, Death Clues, FX controllers, Vertical Fog Volumes, Location Volumes, paths, volumes and controllers, plus your own picks.
+- Added every Clue and controller class of the game to the Create menu and class lists, starting with default values instead of another instance's.
+  - Except on Resistance 2: only the classes the region already has.
+- New cross-level assets on A Crack in Time, All 4 One and Into the Nexus: the Assets Browser lists the Mobys and Ties of the game's other levels (globe icon). Double-click or drag one into the 3D view to copy it into the level; saving adds it to the level's asset files.
+  - Game Assets window (Assets Browser toolbar) to browse them by level.
+ - Previews for other levels' Mobys and Ties.
+  - A copied texture whose id the level already uses gets a new one.
 - New Assets Browser (View menu) with cached thumbnails, asset references, scripts, and dedicated texture and shader viewers. Preview shaders and swap them in the Asset Viewer.
 - New model import (File > Import > Model...) turns a glTF model into a new Tie with collision in Resistance 2 and A Crack in Time onwards. Import textures and generate shaders, with manual texture assignments available.
 - New Create menu: volumes, paths, controllers, Pods, Areas and Scents.

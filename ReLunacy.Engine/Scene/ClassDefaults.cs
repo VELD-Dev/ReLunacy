@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Globalization;
 using ReLunacy.Engine.Assets.Geometry;
 using ReLunacy.Engine.Assets.Interfaces;
 using ReLunacy.Engine.Assets.LevelElements;
@@ -62,6 +64,44 @@ public sealed class ClassDefaults
     public Default? Moby(ulong assetId) => _mobys.GetValueOrDefault(assetId);
     public Default? Clue(uint cls) => _clues.GetValueOrDefault(cls);
     public Default? Controller(uint cls) => _controllers.GetValueOrDefault(cls);
+
+    /// <summary>
+    /// A new Clue's or controller's settings when the region has no default for the class: the class's struct, its size
+    /// from the game's class registry (<see cref="Loading.Readers.ClassRegistry"/>), zero but for the class number at +0
+    /// and each field's default from the class fields file (<see cref="ClassField.Default"/>). Null without the registry.
+    /// </summary>
+    public static Default? Fresh(Games.GameId? game, uint cls)
+    {
+        if (Loading.Readers.ClassRegistry.Find(game) is not { } registry || !registry.Sizes.TryGetValue(cls, out int size) || size < 8) return null;
+        var settings = new byte[size];
+        BinaryPrimitives.WriteUInt32BigEndian(settings, cls);
+        foreach (var field in ClassFields.Of(game, cls))
+            if (field.Default is { } text && field.Offset >= 4 && field.Offset + field.Length <= size)
+                WriteDefault(game, settings.AsSpan(field.Offset, field.Length), field, text);
+        return new Default(settings, []);
+    }
+
+    private static void WriteDefault(Games.GameId? game, Span<byte> at, ClassField field, string text)
+    {
+        if (field.Kind == ClassFieldKind.F32)
+        {
+            if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float f)) BinaryPrimitives.WriteSingleBigEndian(at, f);
+            return;
+        }
+        long value;
+        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) { if (!long.TryParse(text[2..], NumberStyles.HexNumber, null, out value)) return; }
+        else if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+        {
+            if (ClassFields.Enum(game, field.TypeName)?.Entries.FirstOrDefault(e => e.Name == text) is not { Name: not null } entry) return;
+            value = entry.Value;
+        }
+        switch (at.Length)
+        {
+            case 1: at[0] = (byte)value; break;
+            case 2: BinaryPrimitives.WriteUInt16BigEndian(at, (ushort)value); break;
+            case >= 4: BinaryPrimitives.WriteUInt32BigEndian(at, (uint)value); break;
+        }
+    }
 
     public IReadOnlyCollection<ulong> MobyClassIds => _mobys.Keys;
     public IReadOnlyCollection<uint> ClueClassIds => _clues.Keys;

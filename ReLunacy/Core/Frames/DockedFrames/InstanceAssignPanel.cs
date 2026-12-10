@@ -149,12 +149,17 @@ public static class InstanceAssignPanel
         {
             if (ImGui.Selectable($"{LM.Get("GUI_Assign_None")}##clue_none", current == null) && current != null)
                 Edit(region, "GUI_Undo_AssignClue", [volume], () => region.SetClueClass(volume, null));
-            foreach (var option in options)
+            for (int i = 0; i < options.Count; i++)
+            {
+                var option = options[i];
+                // The region's classes, then the game's others.
+                if (option.Template == null && (i == 0 || options[i - 1].Template != null)) ImGui.SeparatorText(LM.Get("GUI_Create_OtherClasses"));
                 if (ImGui.Selectable($"{ClassLabel(option.Class, option.ClassName)}##clue{option.Class}", current?.Class == option.Class) && current?.Class != option.Class)
                 {
                     var chosen = option;
                     Edit(region, "GUI_Undo_AssignClue", [volume], () => region.SetClueClass(volume, chosen));
                 }
+            }
             ImGui.EndCombo();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_Assign_ClueClassHint"));
@@ -183,9 +188,13 @@ public static class InstanceAssignPanel
         var current = controller.Controller;
         if (ImGui.BeginCombo($"{LM.Get("GUI_Assign_Class")}##assignclass", ClassLabel(current.Class, current.ClassName)))
         {
-            foreach (var option in options)
+            for (int i = 0; i < options.Count; i++)
+            {
+                var option = options[i];
+                if (option.Template == null && (i == 0 || options[i - 1].Template != null)) ImGui.SeparatorText(LM.Get("GUI_Create_OtherClasses"));
                 if (ImGui.Selectable($"{ClassLabel(option.Class, option.ClassName)}##class{option.Class}", current.Class == option.Class) && current.Class != option.Class)
                     ChangeControllerClass(region, controller, option);
+            }
             ImGui.EndCombo();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_Assign_ClassHint"));

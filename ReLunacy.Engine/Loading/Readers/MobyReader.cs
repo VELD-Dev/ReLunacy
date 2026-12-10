@@ -93,6 +93,14 @@ public sealed class MobyReader
         }, pointer => _debugReader.GetMobyPrototypeName(pointer.TUID) ?? ReadNewMobyName(stream, pointer), fileLock);
     }
 
+    /// <summary>A new-engine class from its container bytes (a class copied from another level).</summary>
+    public Assets.Mobys.Moby ReadContainer(byte[] container, ulong tuid)
+    {
+        using var mobyms = new MemoryStream(container, writable: false);
+        using var streamHelper = new StreamHelper(mobyms, StreamHelper.Endianness.Big);
+        return ConvertMoby(new Objects.Moby(streamHelper, _fileManager), tuid, container);
+    }
+
     /// <summary>A new-engine Moby's name (its 0xD200 section) without parsing the rest of it.</summary>
     private static string? ReadNewMobyName(Stream stream, AssetPointer pointer)
     {

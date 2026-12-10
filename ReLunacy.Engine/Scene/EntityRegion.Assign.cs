@@ -116,13 +116,22 @@ public partial class EntityRegion
 
     // --- Classes ------------------------------------------------------------------------------------
 
-    /// <summary>The Clue classes the region has, each with the volume whose Clue a new one copies its settings from.</summary>
-    public List<ClassOption> ClueClassOptions() =>
-        [.. Volumes.Entities.OfType<EntityVolume>()
+    /// <summary>The Clue classes the region has, each with the volume whose Clue a new one copies its settings from when the
+    /// class has neither a default here nor in the game's class registry; then the game's other Clue classes
+    /// (<see cref="ClassCatalog"/>), with no template.</summary>
+    public List<ClassOption> ClueClassOptions()
+    {
+        List<ClassOption> here = [.. Volumes.Entities.OfType<EntityVolume>()
             .Where(v => v.BaseVolume.Clue != null)
             .GroupBy(v => v.BaseVolume.Clue!.Class)
             .Select(g => g.FirstOrDefault(v => v.BaseVolume.Clue!.Settings.Length > 4) ?? g.First())
             .Select(v => new ClassOption(v.BaseVolume.Clue!.Class, v.BaseVolume.Clue.ClassName, false, v))];
+        if (IsOldEngine) return here;
+        var known = here.Select(o => o.Class).ToHashSet();
+        here.AddRange(ClassCatalog.Clues(Game).Where(c => !known.Contains(c) && ClassDefaults.Fresh(Game, c) != null)
+            .Select(c => new ClassOption(c, ClueClasses.Name(c, [], Game), false, null)));
+        return here;
+    }
 
     /// <summary>Gives a volume a Clue of the class, or clears its Clue (null). Its settings are the class default when the
     /// region has one, else the template's with its references cleared (see <see cref="StartingSettings"/>). The Clue is new: its own TUID and place in the Clue table; its Scents go with a cleared one.</summary>
@@ -130,19 +139,20 @@ public partial class EntityRegion
     {
         var volume = entity.BaseVolume;
         BeginAssignment(entity);
-        if (option?.Template is EntityVolume { BaseVolume.Clue: { } source })
+        var source = (option?.Template as EntityVolume)?.BaseVolume.Clue;
+        if (option != null && (source != null || ClassDefaults.Clue(option.Class) != null || ClassDefaults.Fresh(Game, option.Class) != null))
         {
             int index = Math.Max(Volumes.Entities.OfType<EntityVolume>().Select(v => v.BaseVolume.Clue?.Index ?? -1).DefaultIfEmpty(-1).Max(),
                 References.LoadedCount("Clue") - 1) + 1;
-            var (settings, references) = StartingSettings(ClassDefaults.Clue(source.Class), source.Settings, source.References);
-            volume.Clue = new VolumeClue(source.Class, volume.Name ?? entity.Name, source.ClassName)
+            var (settings, references) = StartingSettings(ClassDefaults.Clue(option.Class), option.Class, source?.Settings, source?.References);
+            volume.Clue = new VolumeClue(option.Class, volume.Name ?? entity.Name, option.ClassName ?? source?.ClassName ?? ClueClasses.Name(option.Class, [], Game))
             {
                 Tuid = NewTuid(),
                 Index = index,
                 Settings = settings,
                 References = references,
             };
-            entity.Assigned!.SettingsTemplate = option.Template;
+            entity.Assigned!.SettingsTemplate = source != null ? option.Template : null;
         }
         else
         {
@@ -225,25 +235,35 @@ public partial class EntityRegion
         EntityManager.Singleton.VisibilityVersion++;
     }
 
-    /// <summary>The controller classes the region has (cameras too), each with the controller its settings are copied from.</summary>
-    public List<ClassOption> ControllerClassOptions() =>
-        [.. Cameras.Entities.Concat(ControllerInstances.Entities).OfType<EntityController>()
+    /// <summary>The controller classes the region has (cameras too), each with the controller its settings are copied from
+    /// when the class has neither a default here nor in the game's class registry; then the game's other controller classes
+    /// (<see cref="ClassCatalog"/>), with no template.</summary>
+    public List<ClassOption> ControllerClassOptions()
+    {
+        List<ClassOption> here = [.. Cameras.Entities.Concat(ControllerInstances.Entities).OfType<EntityController>()
             .GroupBy(e => e.Controller.Class)
             .Select(g => g.FirstOrDefault(e => e.Controller.Settings.Length > 4) ?? g.First())
             .Select(e => new ClassOption(e.Controller.Class, e.Controller.ClassName, e.Controller.IsCamera, e))];
+        if (IsOldEngine) return here;
+        var known = here.Select(o => o.Class).ToHashSet();
+        here.AddRange(ClassCatalog.Controllers(Game).Where(c => !known.Contains(c) && ClassDefaults.Fresh(Game, c) != null)
+            .Select(c => new ClassOption(c, ClassFields.ClassName(Game, c), ClassCatalog.IsCamera(Game, c), null)));
+        return here;
+    }
 
     /// <summary>Gives a controller the class: the class default settings when the region has them, else the template's with
     /// its references cleared. Returns the entity that now stands
     /// for it: another one when the change crossed between camera and not (see <see cref="SwapController"/>).</summary>
     public EntityController SetControllerClass(EntityController entity, ClassOption option)
     {
-        if (option.Template is not EntityController template) return entity;
+        var template = option.Template as EntityController;
+        if (template == null && ClassDefaults.Controller(option.Class) == null && ClassDefaults.Fresh(Game, option.Class) == null) return entity;
         var controller = entity.Controller;
         BeginAssignment(entity);
         controller.Class = option.Class;
         controller.ClassName = option.ClassName;
-        (controller.Settings, controller.References) = StartingSettings(ClassDefaults.Controller(option.Class),
-            template.Controller.Settings, template.Controller.References);
+        (controller.Settings, controller.References) = StartingSettings(ClassDefaults.Controller(option.Class), option.Class,
+            template?.Controller.Settings, template?.Controller.References);
         entity.Assigned!.SettingsTemplate = template;
         if (controller.IsCamera == option.IsCamera) { InvalidateLookups(); return entity; }
         controller.IsCamera = option.IsCamera;

@@ -112,7 +112,7 @@ class 0x52 : 0x47
 
 class 0xCF ControllerBaseUpdate : 0x6
 {
-    [0xC, float] Range = "How far the controller reaches or is active from.";
+    [0xC, float, default 256] Range = "How far the controller reaches or is active from.";
 }
 
 class 0xD1 CamArg : 0xCF
@@ -204,7 +204,7 @@ class 0xF7 Ratchet : 0xF6
 class 0x11D ClueBase
 {
     [0x8, u32, runtime] Volume = "The Clue's volume, filled in by the game.";
-    [0xC, bool] Enabled = "The Clue is active when the level starts.";
+    [0xC, bool, default 1] Enabled = "The Clue is active when the level starts.";
     [0x10, u32, runtime] Handle = "The Clue's own handle, filled in by the game.";
 }
 
@@ -1321,9 +1321,9 @@ class 0x470 PlatformGrappleSpring : 0x4D
 class 0x472 VerticalFogController : 0xCF
 {
     [0x14, Volume] Fog volume = "The box the fog fills, thickest at its bottom.";
-    [0x18, u8] Fog red = "";
-    [0x19, u8] Fog green = "";
-    [0x1A, u8] Fog blue = "";
+    [0x18, u8, default 128] Fog red = "";
+    [0x19, u8, default 128] Fog green = "";
+    [0x1A, u8, default 128] Fog blue = "";
     [0x1C, float, runtime] Fog density = "0.0413 over the box's half height.";
     [0x20, float, runtime] Cull radius = "";
 }
@@ -2749,7 +2749,13 @@ class 0x789 cam_gcb_subcon_puzzle_cham_button : 0xD1
 
 class 0x78F tb_gc_clanksub_zoniscreen : 0x19F
 {
-    [0x70, Volume] = "";
+    [0x60, Moby] Moby 1 = "Moby that will be rendered in that render target";
+    [0x64, Moby] Moby 2 = "";
+    [0x68, Moby] Moby 3 = "";
+    [0x6C, Moby] Moby 4 = "";
+    [0x70, Volume] Link Source = "Link Source used to render a camera to a rendertarget";
+    [0x74, float] Render Camera FoV = "";
+    [0x78, float] Render Distance? = "";
 }
 
 class 0x790 gcb_subcon_tube : 0x47
