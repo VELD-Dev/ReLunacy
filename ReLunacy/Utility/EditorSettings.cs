@@ -130,6 +130,10 @@ public class EditorSettings
     public float ToolsGizmoSize;
     public bool GizmoLocal;
     public bool GizmoSnapEnabled;
+    // Absolute snaps the result to multiples of the step; relative snaps the drag.
+    public bool GizmoSnapAbsolute;
+    // Ctrl+Alt surface drag: turn the object's up to the surface normal instead of keeping it upright.
+    public bool GizmoSurfaceAlign;
     public float GizmoSnapTranslation;
     public float GizmoSnapRotation;
     public float GizmoSnapScale;
@@ -283,6 +287,8 @@ public class EditorSettings
         ToolsGizmoSize = 0.06f;
         GizmoLocal = false;
         GizmoSnapEnabled = false;
+        GizmoSnapAbsolute = false;
+        GizmoSurfaceAlign = false;
         GizmoSnapTranslation = 1.0f;
         GizmoSnapRotation = 15.0f;
         GizmoSnapScale = 0.25f;

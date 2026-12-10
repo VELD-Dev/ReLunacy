@@ -71,7 +71,14 @@ public class GizmoController
     // pivot in its unrotated, unscaled frame, gathered when the drag starts.
     private bool _surfaceHover;
     private Vector3[]? _surfaceDrag;
+    // The active entity's rotation when the drag started, which Align turns to each new surface.
+    private Quaternion _surfaceStartRotation;
     private const float CentreHandlePixels = 10f;
+
+    // Absolute snapping: the matrix before the drag (which values it changed) and the unsnapped one the drag carries, so
+    // a step's worth of motion builds up under the snapped result instead of being rounded away each frame.
+    private Matrix4x4 _dragStart;
+    private Matrix4x4? _rawMatrix;
 
     private bool _initialized;
     private bool _manipulatedThisFrame;
@@ -197,16 +204,16 @@ public class GizmoController
         // The same composition the drag ends in, so the delta below holds only the drag.
         var before = matrix;
         var settings = Program.Settings;
-        if (settings.GizmoSnapEnabled)
+        // Ctrl snaps for this drag as the Snap button would.
+        bool snapping = settings.GizmoSnapEnabled || ImGui.GetIO().KeyCtrl;
+        bool absolute = snapping && settings.GizmoSnapAbsolute && !moon;
+        if (!_wasUsing) _dragStart = before;
+        if (absolute && _wasUsing && _rawMatrix is { } raw) matrix = raw;
+        if (snapping && !absolute)
         {
-            float snap = CurrentOperation switch
-            {
-                ImGuizmoOperation.Translate => settings.GizmoSnapTranslation,
-                ImGuizmoOperation.Rotate => settings.GizmoSnapRotation,
-                ImGuizmoOperation.Scale => settings.GizmoSnapScale,
-                _ => 1.0f
-            };
-            ImGuizmo.Manipulate(ref view, ref projection, operation, CurrentMode, ref matrix, ref snap);
+            // Translate and scale read a step per axis.
+            var snap = new Vector3(StepFor(CurrentOperation));
+            ImGuizmo.Manipulate(ref view, ref projection, operation, CurrentMode, ref matrix, ref snap.X);
         }
         else
         {
@@ -217,6 +224,8 @@ public class GizmoController
         if (using_ && !_wasUsing) _drag = _hovered ?? Core.Undo.UndoManager.Singleton.Begin([entity, .. others]);
         _wasUsing = using_;
         if (!using_) { EndDrag(); _moonDragFrame = null; }
+        _rawMatrix = using_ && absolute ? matrix : null;
+        if (using_ && absolute) matrix = SnapAbsolute(matrix, _dragStart, CurrentOperation, CurrentMode == ImGuizmoMode.Local);
         if (!using_ || !Matrix4x4.Decompose(matrix, out var scale, out var rotation, out var translation))
             return false;
         if (moon) return ApplyMoon(entity, others, transform.Translation, moonFrame, rotation, translation, CurrentOperation == ImGuizmoOperation.Rotate, _moonAxes);
@@ -290,6 +299,49 @@ public class GizmoController
         return true;
     }
 
+    private static float StepFor(ImGuizmoOperation operation) => operation switch
+    {
+        ImGuizmoOperation.Translate => Program.Settings.GizmoSnapTranslation,
+        ImGuizmoOperation.Rotate => Program.Settings.GizmoSnapRotation,
+        ImGuizmoOperation.Scale => Program.Settings.GizmoSnapScale,
+        _ => 1f,
+    };
+
+    /// <summary><paramref name="matrix"/> with the values the drag changed since <paramref name="start"/> rounded to multiples of
+    /// the step: positions along the gizmo's axes, Euler angles, scale per axis.</summary>
+    private static Matrix4x4 SnapAbsolute(Matrix4x4 matrix, Matrix4x4 start, ImGuizmoOperation operation, bool local)
+    {
+        float step = StepFor(operation);
+        if (step <= 0f || !Matrix4x4.Decompose(matrix, out var scale, out var rotation, out var translation)
+            || !Matrix4x4.Decompose(start, out var scale0, out var rotation0, out var translation0))
+            return matrix;
+        static float Round(float value, float was, float step) => MathF.Abs(value - was) > 1e-4f * MathF.Max(1f, MathF.Abs(was)) ? MathF.Round(value / step) * step : value;
+        static Vector3 RoundChanged(Vector3 v, Vector3 was, float step) =>
+            new(Round(v.X, was.X, step), Round(v.Y, was.Y, step), Round(v.Z, was.Z, step));
+        switch (operation)
+        {
+            case ImGuizmoOperation.Translate:
+            {
+                var frame = local ? rotation0 : Quaternion.Identity;
+                var undo = Quaternion.Inverse(frame);
+                var snapped = RoundChanged(Vector3.Transform(translation, undo), Vector3.Transform(translation0, undo), step);
+                translation = Vector3.Transform(snapped, frame);
+                break;
+            }
+            case ImGuizmoOperation.Rotate:
+            {
+                float radians = step * MathF.PI / 180f;
+                rotation = RoundChanged(rotation.ToEuler(), rotation0.ToEuler(), radians).QuaternionFromEuler();
+                break;
+            }
+            case ImGuizmoOperation.Scale:
+                scale = RoundChanged(scale, scale0, step);
+                scale = Vector3.Max(scale, new Vector3(step));
+                break;
+        }
+        return Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(translation);
+    }
+
     /// <summary>Whether an Alt-drag of the centre handle is under way or about to start (Alt held over the centre).
     /// Starts it on a press there.</summary>
     private bool SurfaceMode(Engine.Rendering.EditorCamera camera, Entity entity, IReadOnlyList<Entity> others, Vector3 pivot,
@@ -316,46 +368,78 @@ public class GizmoController
         ImGui.GetWindowDrawList().AddCircle(screen, CentreHandlePixels + 3f, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 0.85f, 0.2f, 1f)), 24, 2f);
         if (!ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return true;
         _surfaceDrag = ContactPoints(entity);
+        _surfaceStartRotation = entity.Transform.Rotation;
         _hovered = null;
         _drag = Core.Undo.UndoManager.Singleton.Begin([entity, .. others]);
         _wasUsing = true;
         return true;
     }
 
-    /// <summary>One frame of an Alt-drag: the selection moved, as one, so the pivot (or with Ctrl the object's lowest
-    /// point along the normal) lands on the surface under the cursor. Returns whether anything moved.</summary>
+    /// <summary>One frame of an Alt-drag: the selection moved, as one, so the pivot lands on the surface under the cursor.
+    /// With Ctrl the object rests on it instead: its lowest point along its up touches the surface, its up kept upright
+    /// or, with Align on, turned to the triangle's normal. Returns whether anything moved.</summary>
     private bool DragOnSurface(Entity entity, IReadOnlyList<Entity> others, Vector2 viewportPos)
     {
         var selection = new[] { entity }.Concat(others).Distinct().ToList();
         if (SurfaceUnder?.Invoke(ImGui.GetIO().MousePos - viewportPos, selection) is not { } hit) return false;
 
-        var pivot = entity.Transform.Translation;
+        var transform = entity.Transform;
+        var pivot = transform.Translation;
         var target = hit.Point;
+        var turn = Quaternion.Identity;
         if (ImGui.GetIO().KeyCtrl && _surfaceDrag is { Length: > 0 } points)
         {
-            var transform = entity.Transform;
-            var frame = Matrix4x4.CreateScale(transform.Scale) * Matrix4x4.CreateFromQuaternion(transform.Rotation);
+            var up = hit.Normal;
+            var rotation = transform.Rotation;
+            if (Program.Settings.GizmoSurfaceAlign)
+            {
+                var objectUp = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, _surfaceStartRotation));
+                rotation = Quaternion.Normalize(Quaternion.Concatenate(_surfaceStartRotation, FromTo(objectUp, hit.Normal)));
+                turn = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(transform.Rotation), rotation));
+            }
+            else
+                up = Core.Moon.MoonMode.Active ? Core.Moon.MoonMode.Radial(hit.Point) : Vector3.UnitY;
+            var frame = Matrix4x4.CreateScale(transform.Scale) * Matrix4x4.CreateFromQuaternion(rotation);
             float lowest = float.MaxValue;
             foreach (var point in points)
-                lowest = MathF.Min(lowest, Vector3.Dot(Vector3.Transform(point, frame), hit.Normal));
-            target -= hit.Normal * lowest;
+                lowest = MathF.Min(lowest, Vector3.Dot(Vector3.Transform(point, frame), up));
+            target -= up * lowest;
         }
-        var delta = target - pivot;
-        if (delta.LengthSquared() < 1e-12f) return false;
+        if ((target - pivot).LengthSquared() < 1e-12f && turn.W > 1f - 1e-9f) return false;
 
+        // About the active pivot: turned, then carried to the target.
+        var move = Matrix4x4.CreateTranslation(-pivot) * Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateTranslation(target);
         foreach (var item in selection)
         {
-            if (item is EntityVolume volume)
+            if (item is EntityVolume volume) { volume.SetMatrix(volume.FillMatrix * move); continue; }
+            var t = item.Transform;
+            if (item is EntityPathPoint)
             {
-                var m = volume.FillMatrix;
-                m.Translation += delta;
-                volume.SetMatrix(m);
+                item.Transform = new Transform { Translation = Vector3.Transform(t.Translation, move), Rotation = t.Rotation, Scale = t.Scale };
                 continue;
             }
-            var t = item.Transform;
-            item.Transform = new Transform { Translation = t.Translation + delta, Rotation = t.Rotation, Scale = t.Scale };
+            item.Transform = new Transform
+            {
+                Translation = Vector3.Transform(t.Translation, move),
+                Rotation = Quaternion.Normalize(Quaternion.Concatenate(t.Rotation, turn)),
+                Scale = t.Scale,
+            };
         }
         return true;
+    }
+
+    /// <summary>The smallest rotation taking <paramref name="from"/> to <paramref name="to"/> (both unit length).</summary>
+    private static Quaternion FromTo(Vector3 from, Vector3 to)
+    {
+        float cos = Vector3.Dot(from, to);
+        if (cos > 1f - 1e-7f) return Quaternion.Identity;
+        if (cos < -1f + 1e-7f)
+        {
+            var side = Vector3.Cross(from, MathF.Abs(from.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ);
+            return Quaternion.CreateFromAxisAngle(Vector3.Normalize(side), MathF.PI);
+        }
+        var axis = Vector3.Cross(from, to);
+        return Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), MathF.Acos(cos)));
     }
 
     /// <summary>Points of <paramref name="entity"/>'s shape about its pivot, before its rotation and scale: its mesh

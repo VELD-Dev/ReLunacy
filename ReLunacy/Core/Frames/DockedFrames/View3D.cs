@@ -376,11 +376,17 @@ public class View3D : DockedFrame
         string[] spaces = moons ? [LM.Get("GUI_Gizmo_World"), LM.Get("GUI_Gizmo_Local"), LM.Get("GUI_Gizmo_Moon")]
             : [LM.Get("GUI_Gizmo_World"), LM.Get("GUI_Gizmo_Local")];
         string snapLabel = LM.Get("GUI_Gizmo_Snap");
+        string absoluteLabel = LM.Get("GUI_Gizmo_SnapAbsolute"), relativeLabel = LM.Get("GUI_Gizmo_SnapRelative");
+        float modeWidth = Math.Max(ViewportOverlay.FitWidth(absoluteLabel), ViewportOverlay.FitWidth(relativeLabel));
+        string uprightLabel = LM.Get("GUI_Gizmo_SurfaceUpright"), alignLabel = LM.Get("GUI_Gizmo_SurfaceAlign");
+        float surfaceWidth = Math.Max(ViewportOverlay.FitWidth(uprightLabel), ViewportOverlay.FitWidth(alignLabel));
+        bool moving = gizmo.CurrentOperation == Hexa.NET.ImGuizmo.ImGuizmoOperation.Translate;
         const float Step = 4f, Gap = 10f, DragWidth = 64f;
         float width = Gap * 2f + DragWidth + Step;
         foreach (var o in ops) width += ViewportOverlay.FitWidth(o) + Step;
         foreach (var o in spaces) width += ViewportOverlay.FitWidth(o) + Step;
-        width += ViewportOverlay.FitWidth(snapLabel) + Step;
+        width += ViewportOverlay.FitWidth(snapLabel) + Step + modeWidth + Step;
+        if (moving) width += Gap + surfaceWidth + Step;
         if (!overlay.BeginBottomBar(width - Step)) return;
 
         var current = gizmo.CurrentOperation;
@@ -406,6 +412,11 @@ public class View3D : DockedFrame
         overlay.Gap();
         if (overlay.ToggleButton(snapLabel, ref settings.GizmoSnapEnabled, LM.Get("GUI_Gizmo_SnapHelp"), true, ViewportOverlay.FitWidth(snapLabel)))
             settings.SaveSettingsToFile();
+        if (overlay.Button(settings.GizmoSnapAbsolute ? absoluteLabel : relativeLabel, LM.Get("GUI_Gizmo_SnapModeHelp"), true, modeWidth))
+        {
+            settings.GizmoSnapAbsolute = !settings.GizmoSnapAbsolute;
+            settings.SaveSettingsToFile();
+        }
         _ = current switch
         {
             Hexa.NET.ImGuizmo.ImGuizmoOperation.Rotate => overlay.DragValue("##snap", ref settings.GizmoSnapRotation, 0.5f, 0.1f, 180f, "%.1f deg", DragWidth, LM.Get("GUI_Gizmo_SnapStep")),
@@ -413,6 +424,14 @@ public class View3D : DockedFrame
             _ => overlay.DragValue("##snap", ref settings.GizmoSnapTranslation, 0.05f, 0.001f, 1000f, "%.2f m", DragWidth, LM.Get("GUI_Gizmo_SnapStep")),
         };
         if (ImGui.IsItemDeactivatedAfterEdit()) settings.SaveSettingsToFile();
+
+        if (!moving) return;
+        overlay.Gap();
+        if (overlay.Button(settings.GizmoSurfaceAlign ? alignLabel : uprightLabel, LM.Get("GUI_Gizmo_SurfaceHelp"), true, surfaceWidth))
+        {
+            settings.GizmoSurfaceAlign = !settings.GizmoSurfaceAlign;
+            settings.SaveSettingsToFile();
+        }
     }
 
     private readonly MoonOrbit _moonOrbit = new();
