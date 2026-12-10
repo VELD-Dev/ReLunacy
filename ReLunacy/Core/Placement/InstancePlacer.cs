@@ -80,10 +80,10 @@ public static class InstancePlacer
         return entity;
     }
 
-    public static Entity? CreateController(GameplayController template, Vector3 position, Quaternion? rotation = null)
+    public static Entity? CreateController(ClassOption option, Vector3 position, Quaternion? rotation = null)
     {
         if (!Available || TargetRegion() is not { } region) return null;
-        var entity = region.CreateController(template, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
+        var entity = region.CreateController(option, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
         Commit(region, entity, "GUI_Undo_Create");
         return entity;
     }
@@ -108,23 +108,27 @@ public static class InstancePlacer
         return volume;
     }
 
-    /// <summary>The region's first controller of the class, the one a new one copies.</summary>
-    public static GameplayController? ControllerTemplate(EntityRegion region, uint cls) =>
-        region.Controllers.FirstOrDefault(c => c.Class == cls && c.Settings.Length >= 4);
+    /// <summary>The region's controller class of that number (one it has, else one of the game's), null when there is none
+    /// it can make.</summary>
+    public static ClassOption? ControllerClass(EntityRegion region, uint cls) =>
+        region.ControllerClassOptions().FirstOrDefault(o => o.Class == cls);
 
-    /// <summary>A controller of <paramref name="template"/>'s class with a new box volume it names at the word the template
-    /// names its own (else <paramref name="fallbackOffset"/>), both at <paramref name="position"/>, as one undo step.
-    /// The volume takes the shape and size of the template's.</summary>
-    public static Entity? CreateControllerWithVolume(GameplayController template, int fallbackOffset, Vector3 position, Quaternion? rotation = null)
+    /// <summary>A controller of the class with a new box volume it names at its first Volume field (the word the class's
+    /// existing controller names its own, else the class fields', else <paramref name="fallbackOffset"/>), both at
+    /// <paramref name="position"/>, as one undo step. The volume takes the shape and size of the existing controller's.</summary>
+    public static Entity? CreateControllerWithVolume(ClassOption option, int fallbackOffset, Vector3 position, Quaternion? rotation = null)
     {
         if (!Available || TargetRegion() is not { } region) return null;
         ushort? layer = region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity);
-        var link = template.References.FirstOrDefault(r => r.Kind == "Volume" && !r.InList);
+        var template = (option.Template as EntityController)?.Controller;
+        var link = template?.References.FirstOrDefault(r => r.Kind == "Volume" && !r.InList);
         var model = link == null ? null : region.Volumes.Entities.OfType<EntityVolume>().FirstOrDefault(v => v.BaseVolume.Index == link.Index);
         var volume = region.CreateVolume(model?.BaseVolume.Shape ?? VolumeShape.Box, position, rotation, layer);
         if (model != null) volume.SetScale(model.scale);
-        var controller = region.CreateController(template, position, rotation, layer);
-        int offset = link?.Offset ?? fallbackOffset;
+        var controller = region.CreateController(option, position, rotation, layer);
+        int offset = link?.Offset
+            ?? ClassFields.Of(region.Game, option.Class).FirstOrDefault(f => f.Kind == ClassFieldKind.Reference && f.TypeName == "Volume")?.Offset
+            ?? fallbackOffset;
         controller.Controller.References = [.. controller.Controller.References.Where(r => r.Offset != offset),
             new ClueReference(offset, "Volume", volume.Name, volume.BaseVolume.Index)];
         region.Add(volume);
@@ -286,17 +290,13 @@ public static class InstancePlacer
         }, problem));
     }
 
-    /// <summary>The controller classes the region has, each with the controller its settings are copied from, cameras
-    /// together with the class they are of.</summary>
-    public static IReadOnlyList<(GameplayController Template, string Label, bool IsCamera)> ControllerClasses(EntityRegion region)
-    {
-        var game = LunaWindow.Instance.Level?.GameDefinition?.Id;
-        return [.. region.Controllers
-            .Where(c => c.Settings.Length >= 4)
-            .GroupBy(c => c.Class)
-            .Select(g => (Template: g.First(), Label: g.First().ClassName ?? ClassFields.ClassName(game, g.Key) ?? $"0x{g.Key:X}", IsCamera: g.First().IsCamera))
-            .OrderBy(c => !c.IsCamera).ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase)];
-    }
+    /// <summary>The controller classes a new controller can have, cameras first: the region's, then the game's others
+    /// (<see cref="ClassOption.Template"/> null).</summary>
+    public static IReadOnlyList<(ClassOption Option, string Label)> ControllerClasses(EntityRegion region) =>
+        [.. region.ControllerClassOptions()
+            .Where(o => o.Template is not EntityController t || t.Controller.Settings.Length >= 4)
+            .Select(o => (Option: o, Label: o.ClassName ?? ClassFields.ClassName(region.Game, o.Class) ?? $"0x{o.Class:X}"))
+            .OrderBy(c => c.Option.Template == null).ThenBy(c => !c.Option.IsCamera).ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The region holding an instance of the files (a path's key counts as its path).</summary>
     private static EntityRegion? RegionOf(Entity entity)

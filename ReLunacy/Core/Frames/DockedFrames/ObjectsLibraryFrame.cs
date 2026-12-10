@@ -217,9 +217,9 @@ public sealed class ObjectsLibraryFrame : DockedFrame
     {
         BuiltIn.BaseClue or BuiltIn.DeathClue => ClueClass(item, region) != null,
         BuiltIn.FxController => FxTemplate(region) != null,
-        BuiltIn.VerticalFog => InstancePlacer.ControllerTemplate(region, LevelWaterView.VerticalFogControllerClass) != null,
+        BuiltIn.VerticalFog => InstancePlacer.ControllerClass(region, LevelWaterView.VerticalFogControllerClass) != null,
         BuiltIn.LocationVolume => PropertyInspectorFrame.CanLinkLocation(region),
-        BuiltIn.Controller => region.Controllers.Any(c => c.Settings.Length >= 4),
+        BuiltIn.Controller => InstancePlacer.ControllerClasses(region).Count > 0,
         _ => true,
     };
 
@@ -238,12 +238,8 @@ public sealed class ObjectsLibraryFrame : DockedFrame
         [.. region.ClueClassOptions().Where(o => o.ClassName is { } n && ClueClasses.Hazard(n) == ClueHazard.Death)
             .OrderBy(o => o.ClassName, StringComparer.OrdinalIgnoreCase)];
 
-    private static GameplayController? FxTemplate(EntityRegion region)
-    {
-        var game = LunaWindow.Instance.Level?.GameDefinition?.Id;
-        return region.Controllers.Where(c => c.Settings.Length >= 4).GroupBy(c => c.Class).Select(g => g.First())
-            .FirstOrDefault(c => string.Equals(c.ClassName ?? ClassFields.ClassName(game, c.Class), "FxController", StringComparison.OrdinalIgnoreCase));
-    }
+    private static ClassOption? FxTemplate(EntityRegion region) =>
+        InstancePlacer.ControllerClasses(region).FirstOrDefault(c => string.Equals(c.Label, "FxController", StringComparison.OrdinalIgnoreCase)).Option;
 
     /// <summary>Makes <paramref name="item"/> at <paramref name="point"/> in the region of the selection and selects it.
     /// The Controller item has no single class and is made from its menu instead.</summary>
@@ -261,7 +257,7 @@ public sealed class ObjectsLibraryFrame : DockedFrame
                 break;
             case BuiltIn.VerticalFog:
                 // The fog's volume is the controller's first Volume reference, +0x14 on A Crack in Time.
-                if (InstancePlacer.ControllerTemplate(region, LevelWaterView.VerticalFogControllerClass) is { } fog)
+                if (InstancePlacer.ControllerClass(region, LevelWaterView.VerticalFogControllerClass) is { } fog)
                     InstancePlacer.CreateControllerWithVolume(fog, 0x14, point, rotation);
                 break;
             case BuiltIn.LocationVolume:

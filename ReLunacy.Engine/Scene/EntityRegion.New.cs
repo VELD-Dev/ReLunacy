@@ -294,13 +294,15 @@ public partial class EntityRegion
     // --- Creating -----------------------------------------------------------------------------------
 
     /// <summary>The settings a new Clue, controller or Moby starts with: the class default when the region has one (a copy),
-    /// else a copy of <paramref name="source"/> with every reference word cleared (zero is "none"), so the new instance
-    /// names nothing of another's. Where references cannot be written (the old engine) the copy keeps its words. A list's
-    /// entries live outside the struct and stay in the saved block.</summary>
+    /// else, for a Clue or controller class <paramref name="cls"/>, the class's struct with its fields' defaults
+    /// (<see cref="ClassDefaults.Fresh"/>), else a copy of <paramref name="source"/> with every reference word cleared
+    /// (zero is "none"), so the new instance names nothing of another's. Where references cannot be written (the old
+    /// engine) the copy keeps its words. A list's entries live outside the struct and stay in the saved block.</summary>
     internal (byte[] Settings, IReadOnlyList<Assets.LevelElements.ClueReference> References) StartingSettings(
-        ClassDefaults.Default? classDefault, byte[]? source, IReadOnlyList<Assets.LevelElements.ClueReference>? references)
+        ClassDefaults.Default? classDefault, uint? cls, byte[]? source, IReadOnlyList<Assets.LevelElements.ClueReference>? references)
     {
         if (classDefault != null) return (classDefault.CloneSettings(), classDefault.References);
+        if (cls is { } c && !IsOldEngine && ClassDefaults.Fresh(Game, c) is { } fresh) return (fresh.Settings, []);
         var copy = (byte[]?)source?.Clone() ?? [];
         var kept = (references ?? []).Where(r => !r.InList).ToList();
         if (!References.Editable) return (copy, kept);
@@ -328,7 +330,7 @@ public partial class EntityRegion
         var mobys = MobyInstances.Entities.OfType<EntityMoby>().Where(m => m.BaseMoby.Id == asset.Id).ToList();
         var classDefault = ClassDefaults.Moby(asset.Id);
         var template = mobys.FirstOrDefault(m => m.Settings.Length > 0) ?? mobys.FirstOrDefault();
-        var (settings, references) = StartingSettings(classDefault, template?.Settings, template?.References);
+        var (settings, references) = StartingSettings(classDefault, null, template?.Settings, template?.References);
         ushort group = layer ?? template?.Group ?? 0;
         ulong tuid = NewTuid();
         int index = NextIndex(NewInstanceKind.Moby);
@@ -398,18 +400,24 @@ public partial class EntityRegion
         return entity;
     }
 
-    /// <summary>A controller of the class <paramref name="template"/> has, with the class default settings when the region
-    /// has them (else a copy of the template's with its references cleared); a camera class gives an
-    /// <see cref="EntityCamera"/>. Not added.</summary>
-    public EntityController CreateController(GameplayController template, Vector3 position, Quaternion? rotation = null, ushort? layer = null)
+    /// <summary>A controller of the class <paramref name="template"/> has (see the other overload). Not added.</summary>
+    public EntityController CreateController(GameplayController template, Vector3 position, Quaternion? rotation = null, ushort? layer = null) =>
+        CreateController(new ClassOption(template.Class, template.ClassName, template.IsCamera, null), position, rotation, layer, template);
+
+    /// <summary>A controller of the class, with the class default settings when the region has them, else the class's
+    /// fields' defaults (<see cref="ClassDefaults.Fresh"/>), else a copy of <paramref name="template"/>'s (the option's when
+    /// not given) with its references cleared; a camera class gives an <see cref="EntityCamera"/>. Not added.</summary>
+    public EntityController CreateController(ClassOption option, Vector3 position, Quaternion? rotation = null, ushort? layer = null,
+        GameplayController? template = null)
     {
+        template ??= (option.Template as EntityController)?.Controller;
         ushort group = layer ?? 0;
         ulong tuid = NewTuid();
         int index = NextIndex(NewInstanceKind.Controller);
-        var (settings, references) = StartingSettings(ClassDefaults.Controller(template.Class), template.Settings, template.References);
-        var controller = new GameplayController(tuid, UniqueName(template.ClassName ?? $"controller_{template.Class:X}"), index,
-            LayerName(group), template.Class, template.ClassName, settings, references, position, Vector3.Zero, template.IsCamera);
-        EntityController entity = template.IsCamera ? new EntityCamera(controller) : new EntityController(controller);
+        var (settings, references) = StartingSettings(ClassDefaults.Controller(option.Class), option.Class, template?.Settings, template?.References);
+        var controller = new GameplayController(tuid, UniqueName(option.ClassName ?? $"controller_{option.Class:X}"), index,
+            LayerName(group), option.Class, option.ClassName, settings, references, position, Vector3.Zero, option.IsCamera);
+        EntityController entity = option.IsCamera ? new EntityCamera(controller) : new EntityController(controller);
         Orient(entity, rotation);
         entity.New = new NewInstance { Kind = NewInstanceKind.Controller, Region = this, Layer = group, Tuid = tuid, GameplayIndex = index };
         return entity;

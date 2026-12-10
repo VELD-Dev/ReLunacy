@@ -56,8 +56,9 @@ public sealed class InstanceAssignment
         LayerChanged(region) || AreasChanged(region) || ScentsChanged(region) || ClueChanged || ClassChanged;
 }
 
-/// <summary>A class an instance can be given: one the region already has, with the instance its settings are copied from.</summary>
-public sealed record ClassOption(uint Class, string? ClassName, bool IsCamera, Entity Template);
+/// <summary>A class an instance can be given: one the region already has, with the instance its settings are copied from, or
+/// one of the game's other classes (<see cref="ClassCatalog"/>), with no template.</summary>
+public sealed record ClassOption(uint Class, string? ClassName, bool IsCamera, Entity? Template);
 
 /// <summary>The assignable state of some instances (and the region's Pod lists), taken before and after an edit so one
 /// undo step can put it back (see <see cref="EntityRegion.Snapshot"/>).</summary>

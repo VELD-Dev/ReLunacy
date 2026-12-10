@@ -1094,6 +1094,7 @@
         "GUI_Create_Moon": "Moon",
         "GUI_Create_Controller": "Controller",
         "GUI_Create_NoClasses": "No classes.",
+        "GUI_Create_OtherClasses": "Other classes",
         "GUI_Create_ShapeBox": "Box",
         "GUI_Create_ShapeSphere": "Sphere",
         "GUI_Create_ShapeCylinder": "Cylinder",

@@ -40,8 +40,10 @@ public enum ClassFieldKind
 /// <param name="RunTime">The game overwrites the field when the level starts, so the editor shows it read-only.</param>
 /// <param name="TypeName">For a reference or a reference list the kind it must name (Moby, Path, Volume, Clue, Controller, Scent, Area,
 /// Pod; null for any); for an enum the name of its <see cref="ClassEnum"/>.</param>
+/// <param name="Default">The value a new instance starts with, as the file spells it (a number, or an enum entry's name);
+/// null for zero.</param>
 public sealed record ClassField(uint Owner, int Offset, int Length, ClassFieldKind Kind, bool RunTime,
-    string Name, string Description, string? TypeName = null)
+    string Name, string Description, string? TypeName = null, string? Default = null)
 {
     /// <summary>The type as the .fields file spells it.</summary>
     public string TypeText => Kind switch
@@ -217,7 +219,8 @@ public sealed class NamedNumbers
 ///       icon SpaceAttackController;
 ///   }
 ///
-/// A field is [offset, type] or [offset, type, runtime], a name, and a description in quotes. Types: u8 u16 u32 s32
+/// A field is [offset, type] or [offset, type, runtime], a name, and a description in quotes; ", default 256" in the
+/// brackets is the value a new instance starts with (a number, or an enum entry's name), zero without it. Types: u8 u16 u32 s32
 /// float bool bool32 text (a text id), sound (a SoundSpecs id), effect (a Tags key of the level's effects), ref (any instance) or Moby Path Volume Clue Controller Scent Area Pod,
 /// any of those followed by "list" (a pointer to a list of them: "Volume list"), component(size), "ptr Kind" (a file
 /// pointer: Element, Variable, String, Script), or the name of an enum.
@@ -418,6 +421,7 @@ public static class ClassFields
                         own.Remove(key);
                         table.Comments.Remove(FieldKey(field.Owner, covered.Offset));
                     }
+            if (field.Default == null && own.TryGetValue(KeyOf(field), out var old) && old.Default != null) field = field with { Default = old.Default };
             own[KeyOf(field)] = field;
             Save(game, table);
         }
@@ -568,7 +572,7 @@ public static class ClassFields
                 foreach (var field in own.Values)
                 {
                     Comment(FieldKey(cls, field.Offset, field.Kind == ClassFieldKind.Component), "    ");
-                    text.Append($"    [0x{field.Offset:X}, {field.TypeText}{(field.RunTime ? ", runtime" : "")}]");
+                    text.Append($"    [0x{field.Offset:X}, {field.TypeText}{(field.RunTime ? ", runtime" : "")}{(field.Default != null ? $", default {field.Default}" : "")}]");
                     if (field.Name.Length > 0) text.Append(' ').Append(field.Name);
                     text.Append($" = \"{field.Description.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n")}\";\n");
                 }
@@ -664,6 +668,7 @@ public static class ClassFields
                 if (head.Length < 2 || !TryNumber(head[0], out long offset)) continue;
                 if (!table.Own.TryGetValue(cls, out var own)) table.Own[cls] = own = [];
                 bool runTime = head.Skip(2).Any(h => h.Equals("runtime", StringComparison.OrdinalIgnoreCase));
+                string? fieldDefault = head.Skip(2).FirstOrDefault(h => h.StartsWith("default ", StringComparison.OrdinalIgnoreCase))?[8..].Trim();
                 string rest = line[(close + 1)..].Trim();
                 string name, description = "";
                 int eq = rest.IndexOf('=');
@@ -674,7 +679,8 @@ public static class ClassFields
                 }
                 else name = rest.TrimEnd(';').Trim();
                 if (TypeOf(head[1], table.Enums) is not { } type) continue;
-                var parsed = new ClassField(cls, (int)offset, type.Length, type.Kind, runTime, name, description, type.TypeName);
+                var parsed = new ClassField(cls, (int)offset, type.Length, type.Kind, runTime, name, description, type.TypeName,
+                    fieldDefault is { Length: > 0 } ? fieldDefault : null);
                 own[KeyOf(parsed)] = parsed;
                 Attach(FieldKey(cls, (int)offset, type.Kind == ClassFieldKind.Component));
             }

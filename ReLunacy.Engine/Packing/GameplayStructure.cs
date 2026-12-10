@@ -289,8 +289,14 @@ public static class GameplayStructure
                     if (volume.BaseVolume.Clue is { } c)
                     {
                         int? template = volume.Assigned?.SettingsTemplate is EntityVolume { BaseVolume.Clue: { } tc } && handles.Find(tc) is { } ti ? ti.Index : null;
-                        var source = region.ClassDefaults.Clue(c.Class) is { } classDefault ? FromDefault(classDefault, c.Settings) : GpSettingsSource.Template;
-                        clue = new GpClueSpec(c.Name, c.Class) { Template = template, Settings = source, Tuid = c.Tuid != 0 && !doc.AllTuids().Contains(c.Tuid) ? c.Tuid : null };
+                        // A Crack in Time's block is the bare struct: the Clue's own bytes are written, no template needed.
+                        var source = region.ClassDefaults.Clue(c.Class) is { } classDefault ? FromDefault(classDefault, c.Settings)
+                            : !doc.Pooled ? GpSettingsSource.Own : GpSettingsSource.Template;
+                        clue = new GpClueSpec(c.Name, c.Class)
+                        {
+                            Template = template, Settings = source, OwnSettings = c.Settings,
+                            Tuid = c.Tuid != 0 && !doc.AllTuids().Contains(c.Tuid) ? c.Tuid : null,
+                        };
                     }
                     r = doc.AppendVolume(spec, clue, Random.Shared);
                     if (r.Applied && r.CreatedClue is { } createdClue && volume.BaseVolume.Clue is { } cl) handles.Track(cl, createdClue);
@@ -306,17 +312,22 @@ public static class GameplayStructure
                 {
                     var templateEntity = controller.Assigned?.SettingsTemplate as EntityController
                         ?? existing.OfType<EntityController>().FirstOrDefault(c => c.Controller.Class == controller.Controller.Class);
-                    if (templateEntity == null || handles.Find(templateEntity) is not { } ti)
+                    int templateIndex = templateEntity != null && handles.Find(templateEntity) is { } ti ? ti.Index : -1;
+                    // A Crack in Time's block is the bare struct: the controller's own bytes are written, no template needed.
+                    var source = region.ClassDefaults.Controller(controller.Controller.Class) is { } classDefault && templateIndex >= 0
+                        ? FromDefault(classDefault, controller.Controller.Settings)
+                        : !doc.Pooled ? GpSettingsSource.Own : GpSettingsSource.Template;
+                    if (templateIndex < 0 && source != GpSettingsSource.Own)
                     {
                         problems.Add($"{Label(e)}: no controller of its class in the file to copy, not saved");
                         continue;
                     }
                     var scale = controller is EntityCamera ? Vector3.One : controller.Transform.Scale;
-                    r = doc.AppendController(new GpControllerSpec(made.Layer, controller.Name, ti.Index, controller.Transform.Translation,
+                    r = doc.AppendController(new GpControllerSpec(made.Layer, controller.Name, templateIndex, controller.Transform.Translation,
                         GameplayWriter.ToEuler(controller.Transform.Rotation), scale)
                     {
-                        Settings = region.ClassDefaults.Controller(controller.Controller.Class) is { } classDefault
-                            ? FromDefault(classDefault, controller.Controller.Settings) : GpSettingsSource.Template,
+                        Settings = source,
+                        OwnSettings = controller.Controller.Settings,
                         Tuid = given,
                     }, Random.Shared);
                     break;

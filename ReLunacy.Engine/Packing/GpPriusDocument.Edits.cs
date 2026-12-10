@@ -17,6 +17,9 @@ public enum GpSettingsSource
     ClassDefaultCopy,
     /// <summary>No settings (offset 0, size 0); Mobys only.</summary>
     None,
+    /// <summary>The instance's own bytes (the spec's OwnSettings) in a new private block (0x25020), no template needed: for a
+    /// class the region has no instance of. A Crack in Time only, whose settings block is the bare struct.</summary>
+    Own,
 }
 
 /// <summary>A Moby to append at the end of a layer's Mobys. The class is a region.dat 0x1C600 index
@@ -47,6 +50,7 @@ public sealed record GpClueSpec(string Name, uint Class)
 {
     public int? Template { get; init; }
     public GpSettingsSource Settings { get; init; } = GpSettingsSource.Template;
+    public byte[]? OwnSettings { get; init; }
     public ulong? Tuid { get; init; }
 }
 
@@ -57,10 +61,12 @@ public sealed record GpPathSpec(ushort Layer, string Name, IReadOnlyList<Vector3
 }
 
 /// <summary>A controller to append at the end of a layer's controllers: a copy of <see cref="Template"/>'s record
-/// (its class lives in its settings) at a new placement.</summary>
+/// (its class lives in its settings) at a new placement. With <see cref="GpSettingsSource.Own"/> settings the template
+/// may be -1: the record is the region's first controller's, else zero, and the class is the one OwnSettings holds.</summary>
 public sealed record GpControllerSpec(ushort Layer, string Name, int Template, Vector3 Position, Vector3 Rotation, Vector3 Scale)
 {
     public GpSettingsSource Settings { get; init; } = GpSettingsSource.Template;
+    public byte[]? OwnSettings { get; init; }
     public ulong? Tuid { get; init; }
 }
 
@@ -195,13 +201,17 @@ public sealed partial class GpPriusDocument
             if (clues == null || MetadataOf(GpKind.Clue) == null) return GpEditResult.Refuse("this region has no Clue tables");
             if (CheckCommon(spec.Layer, clue.Name, clue.Tuid) is { } clueProblem) return GpEditResult.Refuse(clueProblem);
             if (Pooled && Section(ReferencePool) == null) return GpEditResult.Refuse("this region has no reference pool (0x25022) for the Clue's volume reference");
-            clueTemplate = clue.Template ?? Enumerable.Range(0, Count(GpKind.Clue)).FirstOrDefault(i => Word(clues, i * 0x10 + 0x0C) == clue.Class, -1);
-            if (clueTemplate < 0 || clueTemplate >= Count(GpKind.Clue))
-                return GpEditResult.Refuse($"no Clue of class 0x{clue.Class:X} in this region to copy settings from; it needs a template");
-            if (Word(clues, clueTemplate * 0x10 + 0x0C) != clue.Class)
-                return GpEditResult.Refuse("the template Clue is of another class");
-            clueSettings = PlanSettings(new GpInstance(GpKind.Clue, clueTemplate), clue.Settings,
-                i => Word(clues, i.Index * 0x10 + 0x0C) == clue.Class, $"Clue class 0x{clue.Class:X}");
+            if (clue.Settings == GpSettingsSource.Own) clueSettings = OwnSettingsPlan(clue.OwnSettings);
+            else
+            {
+                clueTemplate = clue.Template ?? Enumerable.Range(0, Count(GpKind.Clue)).FirstOrDefault(i => Word(clues, i * 0x10 + 0x0C) == clue.Class, -1);
+                if (clueTemplate < 0 || clueTemplate >= Count(GpKind.Clue))
+                    return GpEditResult.Refuse($"no Clue of class 0x{clue.Class:X} in this region to copy settings from; it needs a template");
+                if (Word(clues, clueTemplate * 0x10 + 0x0C) != clue.Class)
+                    return GpEditResult.Refuse("the template Clue is of another class");
+                clueSettings = PlanSettings(new GpInstance(GpKind.Clue, clueTemplate), clue.Settings,
+                    i => Word(clues, i.Index * 0x10 + 0x0C) == clue.Class, $"Clue class 0x{clue.Class:X}");
+            }
             if (clueSettings.Problem != null) return GpEditResult.Refuse(clueSettings.Problem);
             if (clueSettings.Size == 0) return GpEditResult.Refuse("a Clue needs settings");
         }
@@ -230,7 +240,8 @@ public sealed partial class GpPriusDocument
         ApplySettings(clueSettings, clueRecord, 0x04, pointers, result);
         var made = InsertInstance(GpKind.Clue, spec.Layer, clueRecord, pointers, clue.Tuid ?? NewTuid(random), clue.Name);
         result.CreatedClue = made;
-        result.Changes.Add($"Clue {clue.Name} (class 0x{clue.Class:X}) of volume {spec.Name}, settings from {Name(new GpInstance(GpKind.Clue, clueTemplate))}");
+        result.Changes.Add($"Clue {clue.Name} (class 0x{clue.Class:X}) of volume {spec.Name}, settings " +
+            (clueTemplate >= 0 ? $"from {Name(new GpInstance(GpKind.Clue, clueTemplate))}" : "of its own"));
         int references = CountReferenceWords(clueSettings);
         if (references > 0)
             result.Problems.Add($"Clue {clue.Name}: its copied settings name {references} instance(s) as the template's do; check them");
@@ -270,15 +281,28 @@ public sealed partial class GpPriusDocument
         var controllers = RecordsOf(GpKind.Controller);
         if (controllers == null || MetadataOf(GpKind.Controller) == null) return GpEditResult.Refuse("this region has no controller tables");
         if (CheckCommon(spec.Layer, spec.Name, spec.Tuid) is { } common) return GpEditResult.Refuse(common);
-        if (spec.Template < 0 || spec.Template >= Count(GpKind.Controller)) return GpEditResult.Refuse("the template controller is not in this region");
-        var template = new GpInstance(GpKind.Controller, spec.Template);
-        var (block, size) = SettingsOf(template);
-        uint cls = SettingsClass(block, size);
-        var settings = PlanSettings(template, spec.Settings, i => { var (b, s) = SettingsOf(i); return SettingsClass(b, s) == cls; }, $"controller class 0x{cls:X}");
+        bool own = spec.Settings == GpSettingsSource.Own;
+        bool hasTemplate = spec.Template >= 0 && spec.Template < Count(GpKind.Controller);
+        if (!hasTemplate && !own) return GpEditResult.Refuse("the template controller is not in this region");
+        var template = new GpInstance(GpKind.Controller, hasTemplate ? spec.Template : 0);
+        uint cls;
+        SettingsPlan settings;
+        if (own)
+        {
+            settings = OwnSettingsPlan(spec.OwnSettings);
+            cls = spec.OwnSettings is { Length: >= 4 } ownBytes ? BinaryPrimitives.ReadUInt32BigEndian(ownBytes) : 0;
+        }
+        else
+        {
+            var (block, size) = SettingsOf(template);
+            cls = SettingsClass(block, size);
+            settings = PlanSettings(template, spec.Settings, i => { var (b, s) = SettingsOf(i); return SettingsClass(b, s) == cls; }, $"controller class 0x{cls:X}");
+        }
         if (settings.Problem != null) return GpEditResult.Refuse(settings.Problem);
 
         var result = new GpEditResult();
-        byte[] record = controllers.Data.AsSpan(spec.Template * 0x30, 0x30).ToArray();
+        // The record's other fields (+0x2C) are the template's, else the region's first controller's, else zero.
+        byte[] record = hasTemplate || Count(GpKind.Controller) > 0 ? controllers.Data.AsSpan(template.Index * 0x30, 0x30).ToArray() : new byte[0x30];
         WriteVector(record.AsSpan(0x08), spec.Position);
         WriteVector(record.AsSpan(0x14), spec.Rotation);
         WriteVector(record.AsSpan(0x20), spec.Scale);
@@ -288,7 +312,7 @@ public sealed partial class GpPriusDocument
         int references = CountReferenceWords(settings);
         if (references > 0)
             result.Problems.Add($"controller {spec.Name}: its copied settings name {references} instance(s) as {Name(template)}'s do; check them");
-        return Done(result, created, $"controller {spec.Name} (class 0x{cls:X}, from {Name(template)}) appended to layer {LayerName(spec.Layer)}");
+        return Done(result, created, $"controller {spec.Name} (class 0x{cls:X}, {(own ? "settings of its own" : $"from {Name(template)}")}) appended to layer {LayerName(spec.Layer)}");
     }
 
     // ---- path points ------------------------------------------------------------------------------------------
@@ -558,7 +582,16 @@ public sealed partial class GpPriusDocument
     }
 
     /// <summary>Where a new instance's settings come from, decided before anything is written.</summary>
-    private readonly record struct SettingsPlan(string? Problem, GpPointer? Source, int Size, bool Copy);
+    private readonly record struct SettingsPlan(string? Problem, GpPointer? Source, int Size, bool Copy, byte[]? Bytes = null);
+
+    /// <summary>A new private block holding <paramref name="bytes"/> (<see cref="GpSettingsSource.Own"/>).</summary>
+    private SettingsPlan OwnSettingsPlan(byte[]? bytes)
+    {
+        if (Pooled) return new("this game's settings blocks hold sections and a pool; a new one needs a template", null, 0, false);
+        if (bytes is not { Length: >= 4 }) return new("no settings of its own", null, 0, false);
+        if (Section(PrivateSettings) == null) return new("no private settings section", null, 0, false);
+        return new(null, null, bytes.Length, true, bytes);
+    }
 
     private SettingsPlan PlanSettings(GpInstance template, GpSettingsSource source, Func<GpInstance, bool> sameClass, string what)
     {
@@ -595,10 +628,10 @@ public sealed partial class GpPriusDocument
     {
         BinaryPrimitives.WriteUInt32BigEndian(record.AsSpan(field), 0);
         BinaryPrimitives.WriteUInt32BigEndian(record.AsSpan(field + 4), (uint)plan.Size);
-        if (plan.Source == null) return;
-        if (!plan.Copy) { pointers.Add((field, plan.Source.Target, plan.Source.TargetAt)); return; }
+        if (plan.Source == null && plan.Bytes == null) return;
+        if (!plan.Copy) { pointers.Add((field, plan.Source!.Target, plan.Source.TargetAt)); return; }
         var section = Section(PrivateSettings)!;
-        byte[] copy = plan.Source.Target.Data.AsSpan(plan.Source.TargetAt, plan.Size).ToArray();
+        byte[] copy = plan.Bytes != null ? (byte[])plan.Bytes.Clone() : plan.Source!.Target.Data.AsSpan(plan.Source.TargetAt, plan.Size).ToArray();
         int at = section.Data.Length;
         int padded = (copy.Length + 3) & ~3;
         Splice(section, at, 0, padded == copy.Length ? copy : [.. copy, .. new byte[padded - copy.Length]]);
