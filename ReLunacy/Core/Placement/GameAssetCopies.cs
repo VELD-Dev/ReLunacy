@@ -87,6 +87,7 @@ public static class GameAssetCopies
             Read = files.ReadOriginal,
             PendingShaders = [.. regions.SelectMany(r => r.PendingShaders)],
             PendingClasses = [.. regions.SelectMany(r => r.PendingMobyClasses.Select(c => c.Tuid)), .. regions.SelectMany(r => r.PendingTieClasses.Select(c => c.Tuid))],
+            PendingTextureIds = [.. regions.SelectMany(r => r.PendingTextures.Select(t => t.Id))],
         };
         var takenTies = regions.SelectMany(r => r.PendingTieClasses.Select(c => c.Tuid)).ToList();
         Copying = asset;

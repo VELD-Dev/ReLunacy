@@ -26,6 +26,8 @@ public sealed class CopyTarget
     public required Func<string, byte[]?> Read { get; init; }
     public IReadOnlyList<PendingShader> PendingShaders { get; init; } = [];
     public IReadOnlyList<ulong> PendingClasses { get; init; } = [];
+    /// <summary>The ids of textures queued apart from a shader (a model import's).</summary>
+    public IReadOnlyList<uint> PendingTextureIds { get; init; } = [];
 }
 
 /// <summary>
@@ -190,8 +192,13 @@ public static class AssetCopier
         }
     }
 
-    /// <summary>Queues the shaders of <paramref name="shaders"/> the level neither has nor queued, each with the textures it binds that
-    /// are not in the level; a texture another queued shader already brings is shared, not copied twice.</summary>
+    /// <summary>
+    /// Queues the shaders of <paramref name="shaders"/> the level neither has nor queued, each with the textures it binds that are not in
+    /// the level; a texture another queued shader already brings is shared, not copied twice. A shader binds a texture by the low half of
+    /// its TUID, which levels reuse for other textures (165 ids over A Crack in Time's levels) and for the game's shared ones: a copied
+    /// texture whose id this level already binds takes a fresh one (its TUID's high half, the name key, kept), written into the copied
+    /// shader's 0x5A00 keys and 0x5D00 slots.
+    /// </summary>
     private static void CopyShaders(Source src, IReadOnlyList<ulong> shaders, CopyTarget target, byte[] lookup, AssetCopy copy)
     {
         var have = Pointers(lookup, ShaderPointers).Select(p => p.Tuid).ToHashSet();
@@ -199,20 +206,62 @@ public static class AssetCopier
         var levelTextures = Pointers(lookup, HighmipPointers).GroupBy(p => (uint)p.Tuid).ToDictionary(g => g.Key, g => g.First().Tuid);
         var queued = target.PendingShaders.SelectMany(s => s.Textures).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
 
+        // Every id this level binds or will: its textures, the shared ones its shaders name, the queued ones.
+        var taken = new HashSet<uint>(levelTextures.Keys);
+        if (target.Read("shaders.dat") is { } levelShaders)
+            foreach (var (_, offset, length) in Pointers(lookup, ShaderPointers))
+                if (offset >= 0 && offset + length <= levelShaders.Length) taken.UnionWith(BoundIds(levelShaders.AsSpan(offset, length)));
+        taken.UnionWith(queued.Keys);
+        taken.UnionWith(target.PendingShaders.SelectMany(s => s.OutsideTextureIds));
+        taken.UnionWith(target.PendingTextureIds);
+
         var srcLookup = src.Lookup;
         var srcMeta = IghwRelayout.Find(IghwRelayout.Sections(srcLookup), TextureMeta);
         var srcLow = Pointers(srcLookup, TexturePointers);
         var srcHigh = Pointers(srcLookup, HighmipPointers);
-        int outside = 0;
+        var renamed = new Dictionary<uint, PendingTexture>();
+        int outside = 0, clashes = 0, shadowed = 0;
         foreach (ulong shaderTuid in shaders.Distinct())
         {
             if (have.Contains(shaderTuid)) continue;
             byte[] shader = src.Asset(ShaderPointers, "shaders.dat", shaderTuid) ?? throw new InvalidDataException($"shader {shaderTuid:X16} is not in its level");
+            var textures = new List<PendingTexture>();
+            var shared = new HashSet<uint>();
+            var ids = new Dictionary<uint, uint>();
+            foreach (uint id in BoundIds(shader).Distinct())
+            {
+                int index = srcHigh.FindIndex(p => (uint)p.Tuid == id);
+                if (index < 0 || srcMeta == null || index >= srcMeta.Size / 4 || index >= srcLow.Count)
+                {
+                    // The game's shared pool, which no level lists: bound as it is.
+                    if (levelTextures.ContainsKey(id)) shadowed++;
+                    shared.Add(id);
+                    outside++;
+                    continue;
+                }
+                ulong full = srcHigh[index].Tuid;
+                if (levelTextures.TryGetValue(id, out ulong held) && held == full) continue;
+                if (renamed.TryGetValue(id, out var again)) { textures.Add(again); ids[id] = again.Id; continue; }
+                if (queued.TryGetValue(id, out var same) && same.Tuid == full) { textures.Add(same); continue; }
+
+                var texture = ReadTexture(src, srcLookup.AsSpan(srcMeta.Offset + 4 * index, 4), srcLow[index], srcHigh[index]);
+                if (!taken.Add(id))
+                {
+                    uint fresh = id;
+                    while (fresh is 0 or 0xFFFFFFFF || !taken.Add(fresh)) fresh = fresh * 1664525u + 1013904223u;
+                    texture = new PendingTexture { Tuid = full & 0xFFFFFFFF00000000UL | fresh, Copied = true, Texture = texture.Texture };
+                    renamed[id] = texture;
+                    ids[id] = fresh;
+                    clashes++;
+                }
+                textures.Add(texture);
+                queued[texture.Id] = texture;
+            }
             var pending = new PendingShader
             {
                 Tuid = shaderTuid,
                 Name = ShaderName(shader) is { Length: > 0 } name ? name : $"Shader_{shaderTuid:X}",
-                Bytes = shader,
+                Bytes = ids.Count > 0 ? WithTextureIds(shader, ids) : shader,
                 Regions = [],
                 TemplateTuid = shaderTuid,
                 Candidate = new TieShaderCandidate { Tuid = shaderTuid },
@@ -220,33 +269,40 @@ public static class AssetCopier
             };
             pending.Candidate.DisplayName = pending.Name;
             pending.Candidate.FullName = pending.Name;
-
-            var keys = IghwRelayout.Find(IghwRelayout.Sections(shader), 0x5A00);
-            for (int k = 0; keys != null && k < keys.Size / 8; k++)
-            {
-                uint id = BinaryPrimitives.ReadUInt32BigEndian(shader.AsSpan(keys.Offset + 8 * k));
-                int index = srcHigh.FindIndex(p => (uint)p.Tuid == id);
-                if (levelTextures.TryGetValue(id, out ulong held))
-                {
-                    if (index >= 0 && srcHigh[index].Tuid != held)
-                        throw new InvalidDataException($"texture id {id:X8} names another texture in this level");
-                    continue;
-                }
-                if (queued.TryGetValue(id, out var shared)) { pending.Textures.Add(shared); continue; }
-                if (index < 0 || srcMeta == null || index >= srcMeta.Size / 4 || index >= srcLow.Count)
-                {
-                    pending.OutsideTextureIds.Add(id);
-                    outside++;
-                    continue;
-                }
-                var texture = ReadTexture(src, srcLookup.AsSpan(srcMeta.Offset + 4 * index, 4), srcLow[index], srcHigh[index]);
-                pending.Textures.Add(texture);
-                queued[id] = texture;
-            }
+            pending.Textures.AddRange(textures);
+            pending.OutsideTextureIds.UnionWith(shared);
             copy.Shaders.Add(pending);
             have.Add(shaderTuid);
         }
         if (outside > 0) copy.Notes.Add($"{outside} texture(s) from the game's shared textures");
+        if (clashes > 0) copy.Notes.Add($"{clashes} texture(s) given a new id, theirs being taken here");
+        if (shadowed > 0) copy.Notes.Add($"{shadowed} shared texture id(s) name a texture of this level instead");
+    }
+
+    /// <summary>The texture ids a shader binds (0x5A00 keys).</summary>
+    private static List<uint> BoundIds(ReadOnlySpan<byte> shader)
+    {
+        var list = new List<uint>();
+        var keys = IghwRelayout.Find(IghwRelayout.Sections(shader), 0x5A00);
+        for (int k = 0; keys != null && k < keys.Size / 8; k++) list.Add(BinaryPrimitives.ReadUInt32BigEndian(shader[(keys.Offset + 8 * k)..]));
+        return list;
+    }
+
+    /// <summary>The shader with texture ids changed in its 0x5A00 keys and its 0x5D00 slots (+0x10, one u32 per slot; the slots and their
+    /// name pointers fill the rest of the record, 8 bytes a slot).</summary>
+    private static byte[] WithTextureIds(byte[] shader, IReadOnlyDictionary<uint, uint> ids)
+    {
+        byte[] bytes = (byte[])shader.Clone();
+        var sections = IghwRelayout.Sections(bytes);
+        void Swap(int at)
+        {
+            if (ids.TryGetValue(BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(at)), out uint fresh)) BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(at), fresh);
+        }
+        if (IghwRelayout.Find(sections, 0x5A00) is { } keys)
+            for (int k = 0; k < keys.Size / 8; k++) Swap(keys.Offset + 8 * k);
+        if (IghwRelayout.Find(sections, 0x5D00) is { Size: > 0x10 } refs)
+            for (int s = 0; s < (refs.Size - 0x10) / 8; s++) Swap(refs.Offset + 0x10 + 4 * s);
+        return bytes;
     }
 
     private static PendingTexture ReadTexture(Source src, ReadOnlySpan<byte> meta, (ulong Tuid, int Offset, int Length) low, (ulong Tuid, int Offset, int Length) high)
