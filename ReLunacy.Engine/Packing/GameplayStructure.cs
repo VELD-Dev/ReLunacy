@@ -289,12 +289,13 @@ public static class GameplayStructure
                     if (volume.BaseVolume.Clue is { } c)
                     {
                         int? template = volume.Assigned?.SettingsTemplate is EntityVolume { BaseVolume.Clue: { } tc } && handles.Find(tc) is { } ti ? ti.Index : null;
-                        // A Crack in Time's block is the bare struct: the Clue's own bytes are written, no template needed.
+                        // A class no Clue of the file has: its own bytes (ClassDefaults.Fresh), in a block of its own.
+                        bool copyable = template != null || existing.OfType<EntityVolume>().Any(v => v.BaseVolume.Clue?.Class == c.Class);
                         var source = region.ClassDefaults.Clue(c.Class) is { } classDefault ? FromDefault(classDefault, c.Settings)
-                            : !doc.Pooled ? GpSettingsSource.Own : GpSettingsSource.Template;
+                            : copyable ? GpSettingsSource.Template : GpSettingsSource.Own;
                         clue = new GpClueSpec(c.Name, c.Class)
                         {
-                            Template = template, Settings = source, OwnSettings = c.Settings,
+                            Template = template, Settings = source, OwnSettings = OwnSettings(doc, c.Settings, c.References),
                             Tuid = c.Tuid != 0 && !doc.AllTuids().Contains(c.Tuid) ? c.Tuid : null,
                         };
                     }
@@ -313,21 +314,16 @@ public static class GameplayStructure
                     var templateEntity = controller.Assigned?.SettingsTemplate as EntityController
                         ?? existing.OfType<EntityController>().FirstOrDefault(c => c.Controller.Class == controller.Controller.Class);
                     int templateIndex = templateEntity != null && handles.Find(templateEntity) is { } ti ? ti.Index : -1;
-                    // A Crack in Time's block is the bare struct: the controller's own bytes are written, no template needed.
-                    var source = region.ClassDefaults.Controller(controller.Controller.Class) is { } classDefault && templateIndex >= 0
-                        ? FromDefault(classDefault, controller.Controller.Settings)
-                        : !doc.Pooled ? GpSettingsSource.Own : GpSettingsSource.Template;
-                    if (templateIndex < 0 && source != GpSettingsSource.Own)
-                    {
-                        problems.Add($"{Label(e)}: no controller of its class in the file to copy, not saved");
-                        continue;
-                    }
+                    // A class no controller of the file has: its own bytes (ClassDefaults.Fresh), in a block of its own.
+                    var source = templateIndex < 0 ? GpSettingsSource.Own
+                        : region.ClassDefaults.Controller(controller.Controller.Class) is { } classDefault ? FromDefault(classDefault, controller.Controller.Settings)
+                        : GpSettingsSource.Template;
                     var scale = controller is EntityCamera ? Vector3.One : controller.Transform.Scale;
                     r = doc.AppendController(new GpControllerSpec(made.Layer, controller.Name, templateIndex, controller.Transform.Translation,
                         GameplayWriter.ToEuler(controller.Transform.Rotation), scale)
                     {
                         Settings = source,
-                        OwnSettings = controller.Controller.Settings,
+                        OwnSettings = OwnSettings(doc, controller.Controller.Settings, controller.Controller.References),
                         Tuid = given,
                     }, Random.Shared);
                     break;
@@ -518,6 +514,17 @@ public static class GameplayStructure
         }
         result.Bytes = bytes;
         return result;
+    }
+
+    /// <summary>A new instance's struct as its own block takes it: in a pooled file (All 4 One, Into the Nexus) its reference
+    /// words zero, the settings pass then giving each a pool entry (GpPriusDocument.WritePooledStruct); else as it is.</summary>
+    private static byte[] OwnSettings(GpPriusDocument doc, byte[] settings, IReadOnlyList<Assets.LevelElements.ClueReference> references)
+    {
+        if (!doc.Pooled) return settings;
+        byte[] bytes = (byte[])settings.Clone();
+        foreach (var r in references)
+            if (!r.InList && r.Offset >= 4 && r.Offset + 4 <= bytes.Length) Array.Clear(bytes, r.Offset, 4);
+        return bytes;
     }
 
     /// <summary>Where a new instance's settings go when its class has a default (0x25030): as retail does for an instance

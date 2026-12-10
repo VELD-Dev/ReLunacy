@@ -275,15 +275,19 @@ public static class ClassFields
 
     // ---------------------------------------------------------------- reading
 
-    /// <summary>The class and its ancestors by the table, the class first; just the class without a table.</summary>
+    /// <summary>The class and its ancestors by the table, the class first, the game's class registry giving the parent of a
+    /// class the table does not declare; just the class without either.</summary>
     public static List<uint> Chain(GameId? game, uint cls)
     {
         var chain = new List<uint> { cls };
         if (game is not { } id) return chain;
         var table = Load(id);
+        var registry = Loading.Readers.ClassRegistry.Find(game);
         lock (Lock)
-            for (uint current = cls; table.Parents.TryGetValue(current, out int parent) && parent >= 0 && !chain.Contains((uint)parent);)
+            for (uint current = cls; ; )
             {
+                if (!table.Parents.TryGetValue(current, out int parent) && registry?.Parents.TryGetValue(current, out parent) != true) break;
+                if (parent < 0 || chain.Contains((uint)parent)) break;
                 current = (uint)parent;
                 chain.Add(current);
             }

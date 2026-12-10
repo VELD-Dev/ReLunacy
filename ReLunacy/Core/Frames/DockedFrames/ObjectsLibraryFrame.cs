@@ -217,7 +217,8 @@ public sealed class ObjectsLibraryFrame : DockedFrame
     {
         BuiltIn.BaseClue or BuiltIn.DeathClue => ClueClass(item, region) != null,
         BuiltIn.FxController => FxTemplate(region) != null,
-        BuiltIn.VerticalFog => InstancePlacer.ControllerClass(region, LevelWaterView.VerticalFogControllerClass) != null,
+        BuiltIn.VerticalFog => InstancePlacer.ControllerClass(region, LevelWaterView.VerticalFogControllerClass) is { } fog
+                               && InstancePlacer.VolumeField(region, fog) != null,
         BuiltIn.LocationVolume => PropertyInspectorFrame.CanLinkLocation(region),
         BuiltIn.Controller => InstancePlacer.ControllerClasses(region).Count > 0,
         _ => true,
@@ -258,7 +259,7 @@ public sealed class ObjectsLibraryFrame : DockedFrame
             case BuiltIn.VerticalFog:
                 // The fog's volume is the controller's first Volume reference, +0x14 on A Crack in Time.
                 if (InstancePlacer.ControllerClass(region, LevelWaterView.VerticalFogControllerClass) is { } fog)
-                    InstancePlacer.CreateControllerWithVolume(fog, 0x14, point, rotation);
+                    InstancePlacer.CreateControllerWithVolume(fog, point, rotation);
                 break;
             case BuiltIn.LocationVolume:
                 if (PropertyInspectorFrame.CanLinkLocation(region) && InstancePlacer.CreateVolume(VolumeShape.Box, point, rotation) is EntityVolume volume)

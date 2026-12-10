@@ -18,7 +18,8 @@ public enum GpSettingsSource
     /// <summary>No settings (offset 0, size 0); Mobys only.</summary>
     None,
     /// <summary>The instance's own bytes (the spec's OwnSettings) in a new private block (0x25020), no template needed: for a
-    /// class the region has no instance of. A Crack in Time only, whose settings block is the bare struct.</summary>
+    /// class the region has no instance of. Bare, or in a block of its own (<see cref="GpPriusDocument.WrapSettings"/>) where
+    /// the file's blocks of that kind are.</summary>
     Own,
 }
 
@@ -201,7 +202,7 @@ public sealed partial class GpPriusDocument
             if (clues == null || MetadataOf(GpKind.Clue) == null) return GpEditResult.Refuse("this region has no Clue tables");
             if (CheckCommon(spec.Layer, clue.Name, clue.Tuid) is { } clueProblem) return GpEditResult.Refuse(clueProblem);
             if (Pooled && Section(ReferencePool) == null) return GpEditResult.Refuse("this region has no reference pool (0x25022) for the Clue's volume reference");
-            if (clue.Settings == GpSettingsSource.Own) clueSettings = OwnSettingsPlan(clue.OwnSettings);
+            if (clue.Settings == GpSettingsSource.Own) clueSettings = OwnSettingsPlan(clue.OwnSettings, GpKind.Clue);
             else
             {
                 clueTemplate = clue.Template ?? Enumerable.Range(0, Count(GpKind.Clue)).FirstOrDefault(i => Word(clues, i * 0x10 + 0x0C) == clue.Class, -1);
@@ -289,7 +290,7 @@ public sealed partial class GpPriusDocument
         SettingsPlan settings;
         if (own)
         {
-            settings = OwnSettingsPlan(spec.OwnSettings);
+            settings = OwnSettingsPlan(spec.OwnSettings, GpKind.Controller);
             cls = spec.OwnSettings is { Length: >= 4 } ownBytes ? BinaryPrimitives.ReadUInt32BigEndian(ownBytes) : 0;
         }
         else
@@ -584,13 +585,43 @@ public sealed partial class GpPriusDocument
     /// <summary>Where a new instance's settings come from, decided before anything is written.</summary>
     private readonly record struct SettingsPlan(string? Problem, GpPointer? Source, int Size, bool Copy, byte[]? Bytes = null);
 
-    /// <summary>A new private block holding <paramref name="bytes"/> (<see cref="GpSettingsSource.Own"/>).</summary>
-    private SettingsPlan OwnSettingsPlan(byte[]? bytes)
+    /// <summary>A new private block holding <paramref name="bytes"/> (<see cref="GpSettingsSource.Own"/>), wrapped as the
+    /// file's blocks of the kind are: retail wraps every controller's (A Crack in Time, Resistance 2, All 4 One, Into the
+    /// Nexus) and the Clues' of the pooled games, A Crack in Time's and Resistance 2's Clues being the bare struct.</summary>
+    private SettingsPlan OwnSettingsPlan(byte[]? bytes, GpKind kind)
     {
-        if (Pooled) return new("this game's settings blocks hold sections and a pool; a new one needs a template", null, 0, false);
         if (bytes is not { Length: >= 4 }) return new("no settings of its own", null, 0, false);
         if (Section(PrivateSettings) == null) return new("no private settings section", null, 0, false);
-        return new(null, null, bytes.Length, true, bytes);
+        bool wrapped = kind == GpKind.Controller || Pooled;
+        for (int i = 0; i < Count(kind); i++)
+        {
+            var (b, s) = SettingsOf(new GpInstance(kind, i));
+            if (b == null || s < 4 || b.TargetAt + s > b.Target.Data.Length) continue;
+            wrapped = InnerSections(b.Target.Data.AsSpan(b.TargetAt, s)).Count > 0;
+            break;
+        }
+        byte[] block = wrapped ? WrapSettings(bytes) : bytes;
+        return new(null, null, block.Length, true, block);
+    }
+
+    /// <summary>
+    /// A settings block of its own (an IGHW 0.2) holding <paramref name="structure"/> as its one chunk (0x2501C), as retail
+    /// lays one out: the chunk at 0x20, PADn words to the next 16 bytes, an empty fix-up table, zeros to the next 16.
+    /// </summary>
+    public static byte[] WrapSettings(ReadOnlySpan<byte> structure)
+    {
+        int end = 0x20 + structure.Length, table = (end + 15) & ~15;
+        var block = new byte[(table + 4 + 15) & ~15];
+        BinaryPrimitives.WriteUInt32BigEndian(block, Magic);
+        BinaryPrimitives.WriteUInt32BigEndian(block.AsSpan(4), 2);
+        BinaryPrimitives.WriteUInt32BigEndian(block.AsSpan(8), 1);
+        BinaryPrimitives.WriteUInt32BigEndian(block.AsSpan(0x10), 0x2501C);
+        BinaryPrimitives.WriteUInt32BigEndian(block.AsSpan(0x14), 0x20);
+        BinaryPrimitives.WriteUInt32BigEndian(block.AsSpan(0x18), (uint)structure.Length);
+        structure.CopyTo(block.AsSpan(0x20));
+        for (int at = (end + 3) & ~3, n = 0; at + 4 <= table; at += 4, n++)
+            System.Text.Encoding.ASCII.GetBytes($"PAD{n}").CopyTo(block, at);
+        return block;
     }
 
     private SettingsPlan PlanSettings(GpInstance template, GpSettingsSource source, Func<GpInstance, bool> sameClass, string what)

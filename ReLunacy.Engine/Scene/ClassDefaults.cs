@@ -68,12 +68,10 @@ public sealed class ClassDefaults
     /// <summary>
     /// A new Clue's or controller's settings when the region has no default for the class: the class's struct, its size
     /// from the game's class registry (<see cref="Loading.Readers.ClassRegistry"/>), zero but for the class number at +0
-    /// and each field's default from the class fields file (<see cref="ClassField.Default"/>). Null without the registry,
-    /// and on All 4 One and Into the Nexus, whose settings block is not the bare struct (a block of sections and a pool).
+    /// and each field's default from the class fields file (<see cref="ClassField.Default"/>). Null without the registry.
     /// </summary>
     public static Default? Fresh(Games.GameId? game, uint cls)
     {
-        if (game is Games.GameId.All4One or Games.GameId.IntoTheNexus) return null;
         if (Loading.Readers.ClassRegistry.Find(game) is not { } registry || !registry.Sizes.TryGetValue(cls, out int size) || size < 8) return null;
         var settings = new byte[size];
         BinaryPrimitives.WriteUInt32BigEndian(settings, cls);

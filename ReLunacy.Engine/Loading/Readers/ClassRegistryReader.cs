@@ -14,6 +14,11 @@ namespace ReLunacy.Engine.Loading.Readers;
 /// then stores constants at BLOCK + table + class x 4, which are read back here by following li / lis / ori into the
 /// registers stored. Checked on A Crack in Time: 1,856 sizes and 2,240 parents; the size matches the settings
 /// struct of 76 of 79 Moby classes seen in space_sector_1 and krell_canyon.
+///
+/// All 4 One and Into the Nexus keep the same two tables at a fixed address instead: the test builds it with
+/// <c>lis</c> / <c>addic</c> and walks <c>lwzx rP, BASE, cls*4; cmpwi rP, -1</c> (All 4 One 0x003F4398, parents at
+/// 0xF22C58, 0xB3F classes; Into the Nexus 0x004306AC, 0xEFF2E8, 0xC60), the sizes the class count of words before,
+/// and the registration code stores through lis / addi addresses.
 /// </summary>
 public sealed class ClassRegistry
 {
@@ -131,7 +136,7 @@ public sealed class ClassRegistry
             parentsAt = parents;
             classes = last + 1;
         }
-        if (classes == 0) return null;
+        if (classes == 0) return TryReadAbsolute(elfPath, w);
 
         // The registration code: every load of the block pointer, then the constants stored through it.
         var stores = new Dictionary<int, Dictionary<int, int>>();
@@ -167,6 +172,85 @@ public sealed class ClassRegistry
             if (offset >= 0 && offset < classes * 4 && offset % 4 == 0) sizes[(uint)(offset / 4)] = value;
             else if (offset >= parentsAt && offset < parentsAt + classes * 4 && (offset - parentsAt) % 4 == 0)
                 parentsOf[(uint)((offset - parentsAt) / 4)] = value;
+        }
+        if (sizes.Count == 0 || parentsOf.Count == 0) return null;
+        return new ClassRegistry { SourcePath = elfPath, Sizes = sizes, Parents = parentsOf };
+    }
+
+    /// <summary>The fixed-address form (All 4 One, Into the Nexus); null when its "is a" test is not found.</summary>
+    private static ClassRegistry? TryReadAbsolute(string elfPath, uint[] w)
+    {
+        // lwzx rP, rB, rI ; cmpwi rP, -1 ; with lis rB, HI / addic rB, rB, LO and li rN, LAST among the 24 before.
+        uint parentsAt = 0;
+        int classes = 0;
+        for (int i = 24; i + 1 < w.Length && classes == 0; i++)
+        {
+            uint x = w[i];
+            if (x >> 26 != 31 || ((x >> 1) & 0x3FF) != 23) continue;
+            int rp = (int)((x >> 21) & 31), rb = (int)((x >> 16) & 31);
+            if ((w[i + 1] & 0xFC7FFFFF) != (0x2C00FFFFu | ((uint)rp << 16))) continue;
+            int? high = null, low = null, last = null;
+            for (int k = i - 24; k < i; k++)
+            {
+                uint y = w[k];
+                int op = (int)(y >> 26), rd = (int)((y >> 21) & 31), ra = (int)((y >> 16) & 31), simm = (short)(y & 0xFFFF);
+                if (op == 15 && ra == 0 && rd == rb) high = simm << 16;
+                else if (op is 12 or 14 && ra == rb && rd == rb) low = simm;
+                else if (op == 14 && ra == 0 && simm is > 0x100 and < 0x4000) last = simm;
+            }
+            if (high is not { } h || low is not { } l || last is not { } n) continue;
+            parentsAt = (uint)(h + l);
+            classes = n + 1;
+        }
+        if (classes == 0) return null;
+        uint sizesAt = parentsAt - (uint)classes * 4;
+
+        // The registration code: constants stored at lis / addi addresses, straight-line, reset at branches.
+        var stores = new Dictionary<uint, Dictionary<int, int>>();
+        var known = new Dictionary<int, int>();
+        foreach (uint x in w)
+        {
+            int op = (int)(x >> 26), rd = (int)((x >> 21) & 31), ra = (int)((x >> 16) & 31);
+            int imm = (int)(x & 0xFFFF), simm = (short)imm;
+            if (x == 0x4E800020 || op == 18) { known.Clear(); continue; }
+            switch (op)
+            {
+                case 15 when ra == 0: known[rd] = simm << 16; break;
+                case 14 when ra == 0: known[rd] = simm; break;
+                case 12 or 13 or 14:
+                    if (known.TryGetValue(ra, out int b)) known[rd] = b + simm; else known.Remove(rd);
+                    break;
+                case 24:
+                    if (known.TryGetValue(rd, out int s)) known[ra] = s | imm; else known.Remove(ra);
+                    break;
+                case 36:
+                    if (known.TryGetValue(ra, out int at) && known.TryGetValue(rd, out int value))
+                    {
+                        uint address = (uint)(at + simm);
+                        if (address >= sizesAt && address < parentsAt + (uint)classes * 4)
+                        {
+                            if (!stores.TryGetValue(address, out var seen)) stores[address] = seen = [];
+                            seen[value] = seen.GetValueOrDefault(value) + 1;
+                        }
+                    }
+                    break;
+                case 21 or 23 or 25 or 26 or 27 or 28 or 29 or 30: known.Remove(ra); break;
+                case 31:
+                    // X-form: the stores write nothing, the rest rD or rA.
+                    if (((x >> 1) & 0x3FF) is not (151 or 183 or 215 or 407 or 149)) { known.Remove(rd); known.Remove(ra); }
+                    break;
+                case 32 or 33 or 34 or 35 or 40 or 41 or 42 or 43 or 58: known.Remove(rd); break;
+            }
+        }
+
+        var sizes = new Dictionary<uint, int>();
+        var parentsOf = new Dictionary<uint, int>();
+        foreach (var (address, values) in stores)
+        {
+            if (address % 4 != 0) continue;
+            int value = values.MaxBy(v => v.Value).Key;
+            if (address < parentsAt) sizes[(address - sizesAt) / 4] = value;
+            else parentsOf[(address - parentsAt) / 4] = value;
         }
         if (sizes.Count == 0 || parentsOf.Count == 0) return null;
         return new ClassRegistry { SourcePath = elfPath, Sizes = sizes, Parents = parentsOf };

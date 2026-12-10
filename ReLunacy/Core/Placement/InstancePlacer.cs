@@ -113,12 +113,17 @@ public static class InstancePlacer
     public static ClassOption? ControllerClass(EntityRegion region, uint cls) =>
         region.ControllerClassOptions().FirstOrDefault(o => o.Class == cls);
 
-    /// <summary>A controller of the class with a new box volume it names at its first Volume field (the word the class's
-    /// existing controller names its own, else the class fields', else <paramref name="fallbackOffset"/>), both at
+    /// <summary>Where a controller of the class names its volume: the word the class's existing controller names its own,
+    /// else the class's first Volume field; null when neither says.</summary>
+    public static int? VolumeField(EntityRegion region, ClassOption option) =>
+        (option.Template as EntityController)?.Controller.References.FirstOrDefault(r => r.Kind == "Volume" && !r.InList)?.Offset
+        ?? ClassFields.Of(region.Game, option.Class).FirstOrDefault(f => f.Kind == ClassFieldKind.Reference && f.TypeName == "Volume")?.Offset;
+
+    /// <summary>A controller of the class with a new box volume it names at its <see cref="VolumeField"/>, both at
     /// <paramref name="position"/>, as one undo step. The volume takes the shape and size of the existing controller's.</summary>
-    public static Entity? CreateControllerWithVolume(ClassOption option, int fallbackOffset, Vector3 position, Quaternion? rotation = null)
+    public static Entity? CreateControllerWithVolume(ClassOption option, Vector3 position, Quaternion? rotation = null)
     {
-        if (!Available || TargetRegion() is not { } region) return null;
+        if (!Available || TargetRegion() is not { } region || VolumeField(region, option) is not { } offset) return null;
         ushort? layer = region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity);
         var template = (option.Template as EntityController)?.Controller;
         var link = template?.References.FirstOrDefault(r => r.Kind == "Volume" && !r.InList);
@@ -126,9 +131,6 @@ public static class InstancePlacer
         var volume = region.CreateVolume(model?.BaseVolume.Shape ?? VolumeShape.Box, position, rotation, layer);
         if (model != null) volume.SetScale(model.scale);
         var controller = region.CreateController(option, position, rotation, layer);
-        int offset = link?.Offset
-            ?? ClassFields.Of(region.Game, option.Class).FirstOrDefault(f => f.Kind == ClassFieldKind.Reference && f.TypeName == "Volume")?.Offset
-            ?? fallbackOffset;
         controller.Controller.References = [.. controller.Controller.References.Where(r => r.Offset != offset),
             new ClueReference(offset, "Volume", volume.Name, volume.BaseVolume.Index)];
         region.Add(volume);
