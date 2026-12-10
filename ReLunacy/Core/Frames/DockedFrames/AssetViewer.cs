@@ -160,9 +160,9 @@ public partial class AssetViewer : DockedFrame, ILevelListener
     private const float SelectedVertexPixelRadius = 7f;
     private const float VertexPickPixelRadius = 10f;
 
-    // The user-draggable height (pixels) of the preview above its splitter; the details pane below
-    // takes whatever GetContentRegionAvail() leaves over.
-    private float previewHeight = 300f;
+    // The user-draggable width (pixels) of the details pane right of the splitter; the preview on the
+    // left takes whatever is left over.
+    private float detailsWidth = 420f;
     private const float SplitterThickness = 6f;
 
     public List<MobyAsset> mobyAssets = [];
@@ -570,11 +570,15 @@ public partial class AssetViewer : DockedFrame, ILevelListener
             previewDirty = true;
         }
         // Assets are picked in the Assets Browser (AssetOpener); this frame only previews and inspects one.
+        // Preview left, details right, as in Unreal's asset editors.
         Vector2 totalAvail = ImGui.GetContentRegionAvail();
+        float spacing = ImGui.GetStyle().ItemSpacing.X;
+        detailsWidth = Math.Clamp(detailsWidth, 260f, Math.Max(260f, totalAvail.X - 200f));
+        float previewWidth = Math.Max(100f, totalAvail.X - detailsWidth - SplitterThickness - spacing * 2);
+        float statusHeight = ImGui.GetTextLineHeightWithSpacing();
+
         ImGui.BeginGroup();
-        float rightWidth = ImGui.GetContentRegionAvail().X;
-        previewHeight = Math.Clamp(previewHeight, 100f, Math.Max(100f, totalAvail.Y - 150f));
-        if (ImGui.BeginChild("asset_view", new Vector2(rightWidth, previewHeight), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar))
+        if (ImGui.BeginChild("asset_view", new Vector2(previewWidth, Math.Max(100f, totalAvail.Y - statusHeight)), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar))
         {
             _viewport.Begin("asset_preview");
             UpdateWindowSize();
@@ -650,20 +654,17 @@ public partial class AssetViewer : DockedFrame, ILevelListener
             _viewport.End();
         }
         ImGui.EndChild();
-
-        HorizontalSplitter("##split_preview", ref previewHeight, rightWidth);
-
         // Distance to Target (the orbit pivot), not Camera.Position.Length() (distance to world zero).
-        ImGui.Text($"{_viewport.PixelWidth}x{_viewport.PixelHeight} - Distance to target: {Vector3.Distance(Camera.Position, Camera.Target)}m");
-        ImGui.Separator();
+        ImGui.TextDisabled($"{_viewport.PixelWidth}x{_viewport.PixelHeight} - Distance to target: {Vector3.Distance(Camera.Position, Camera.Target):0.##}m");
+        ImGui.EndGroup();
 
-        // Full-width tabbed inspector. Raw mesh diagnostics remain available, but no longer consume
-        // half of the normal Asset Viewer workspace when the user is browsing/exporting/animating.
-        if (ImGui.BeginChild("asset_details", ImGui.GetContentRegionAvail(), ImGuiChildFlags.Borders))
+        ImGui.SameLine();
+        VerticalSplitter("##split_preview", ref detailsWidth, totalAvail.Y);
+        ImGui.SameLine();
+
+        if (ImGui.BeginChild("asset_details", new Vector2(0f, totalAvail.Y), ImGuiChildFlags.Borders))
             RenderAssetDetailsTabs();
         ImGui.EndChild();
-
-        ImGui.EndGroup();
     }
 
     private void RenderAssetDetailsTabs()
@@ -727,17 +728,17 @@ public partial class AssetViewer : DockedFrame, ILevelListener
         if (ImGui.BeginTabItem("Overview"))
         {
             string defaultName = moby.Name ?? $"Moby_{moby.Id:X}";
-            ImGui.SetNextItemWidth(260f);
+            ImGui.SetNextItemWidth(-(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X));
             ImGui.InputTextWithHint("##export_name_moby", LM.Get("GUI_Frame_AssetViewer_ExportNameHint", defaultName), ref exportNameOverride, 128);
             ImGui.SameLine();
             ImGuiPlus.HelpMarker(LM.Get("GUI_Frame_AssetViewer_ExportNameHelp"));
 
             if (ImGui.Button(LM.Get("GUI_Frame_AssetViewer_ExportGltf")))
                 ExportModel(GltfExporter.Export, "glb", GetExportName(defaultName), GetMobyGroups(moby), moby.Skeleton);
-            ImGui.SameLine();
+            SameLineIfFits(LM.Get("GUI_Frame_AssetViewer_ExportGltfSeparate"));
             if (ImGui.Button(LM.Get("GUI_Frame_AssetViewer_ExportGltfSeparate")))
                 ExportModel(GltfExporter.ExportGltfSeparate, "gltf", GetExportName(defaultName), GetMobyGroups(moby), moby.Skeleton, ownFolder: true);
-            ImGui.SameLine();
+            SameLineIfFits(LM.Get("GUI_Frame_AssetViewer_ExportObj"));
             if (ImGui.Button(LM.Get("GUI_Frame_AssetViewer_ExportObj")))
                 ExportModel(ObjExporter.Export, "obj", GetExportName(defaultName), GetMobyGroups(moby), moby.Skeleton, ownFolder: true);
 
@@ -814,17 +815,17 @@ public partial class AssetViewer : DockedFrame, ILevelListener
         {
             string defaultName = tie.Name ?? $"Tie_{tie.Id:X}";
             var groups = new List<MeshGroup> { new(defaultName, tie.Meshes) };
-            ImGui.SetNextItemWidth(260f);
+            ImGui.SetNextItemWidth(-(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X));
             ImGui.InputTextWithHint("##export_name_tie", LM.Get("GUI_Frame_AssetViewer_ExportNameHint", defaultName), ref exportNameOverride, 128);
             ImGui.SameLine();
             ImGuiPlus.HelpMarker(LM.Get("GUI_Frame_AssetViewer_ExportNameHelp"));
 
             if (ImGui.Button(LM.Get("GUI_Frame_AssetViewer_ExportGltf")))
                 ExportModel(GltfExporter.Export, "glb", GetExportName(defaultName), groups);
-            ImGui.SameLine();
+            SameLineIfFits(LM.Get("GUI_Frame_AssetViewer_ExportGltfSeparate"));
             if (ImGui.Button(LM.Get("GUI_Frame_AssetViewer_ExportGltfSeparate")))
                 ExportModel(GltfExporter.ExportGltfSeparate, "gltf", GetExportName(defaultName), groups, ownFolder: true);
-            ImGui.SameLine();
+            SameLineIfFits(LM.Get("GUI_Frame_AssetViewer_ExportObj"));
             if (ImGui.Button(LM.Get("GUI_Frame_AssetViewer_ExportObj")))
                 ExportModel(ObjExporter.Export, "obj", GetExportName(defaultName), groups, ownFolder: true);
 
@@ -1447,15 +1448,24 @@ public partial class AssetViewer : DockedFrame, ILevelListener
         ImGui.TextUnformatted(dump ?? LM.Get("GUI_Frame_AssetViewer_VertexOutOfRange"));
     }
 
-    /// <summary>Draggable divider between two stacked panes - mutates <paramref name="height"/>
-    /// (the pane immediately above it) by the vertical mouse delta while dragged.</summary>
-    private static void HorizontalSplitter(string id, ref float height, float width)
+    /// <summary>Keeps the next button on this line only when it fits the details pane's width.</summary>
+    private static void SameLineIfFits(string nextLabel)
     {
-        ImGui.Button(id, new Vector2(width, SplitterThickness));
+        float next = ImGui.CalcTextSize(nextLabel, true).X + ImGui.GetStyle().FramePadding.X * 2;
+        ImGui.SameLine();
+        if (next > ImGui.GetContentRegionAvail().X)
+            ImGui.NewLine();
+    }
+
+    /// <summary>Draggable divider between two side-by-side panes - mutates <paramref name="rightWidth"/>
+    /// (the pane right of it) by the horizontal mouse delta while dragged.</summary>
+    private static void VerticalSplitter(string id, ref float rightWidth, float height)
+    {
+        ImGui.Button(id, new Vector2(SplitterThickness, height));
         if (ImGui.IsItemHovered() || ImGui.IsItemActive())
-            ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeNs);
+            ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEw);
         if (ImGui.IsItemActive())
-            height += ImGui.GetIO().MouseDelta.Y;
+            rightWidth -= ImGui.GetIO().MouseDelta.X;
     }
 
     /// <summary>RMB drags orbit (rotates Position around the fixed Target); MMB drags pan (moves
