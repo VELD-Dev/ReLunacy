@@ -433,6 +433,51 @@ public sealed class LevelReader
 
     public void RemovePendingMoby(ulong tuid) => _mobys.RemovePending(tuid);
 
+    /// <summary>
+    /// Reads a class copied from another level (<see cref="Packing.AssetCopier"/>) for a look at it, a thumbnail, and leaves the level
+    /// as it was: the copy's shaders and textures the level lacks are loaded for the read and for <paramref name="use"/>, then dropped.
+    /// <paramref name="use"/> gets the Moby or Tie, never listed in the level's libraries.
+    /// </summary>
+    public void Preview(Packing.AssetCopy copy, Action<object> use)
+    {
+        if (_fileManager.isOld || copy.Problem != null) return;
+        lock (_fileLock)
+        {
+            var shaders = new List<ulong>();
+            var textures = new List<ulong>();
+            try
+            {
+                foreach (var pending in copy.Shaders)
+                {
+                    if (_textureShaderLoader.Shaders.ContainsKey(pending.Tuid)) continue;
+                    foreach (var texture in pending.Textures)
+                    {
+                        if (_textureShaderLoader.Textures.ContainsKey(texture.Tuid)) continue;
+                        StageTexture(texture);
+                        textures.Add(texture.Tuid);
+                    }
+                    if (_textureShaderLoader.ReadPendingShader(pending.Bytes, pending.Tuid, allowUnresolved: true) is not { } shader) continue;
+                    _textureShaderLoader.Shaders.Add(pending.Tuid, shader);
+                    shaders.Add(pending.Tuid);
+                }
+                if (copy.Moby is { } moby && _mobyReader != null) use(_mobyReader.ReadContainer(moby.Container, moby.Tuid));
+                else if (copy.Tie is { Render.Problem: null } tie)
+                {
+                    var reader = new TieReader(_fileManager, _materialReader, _debugReader)
+                    {
+                        CrackInTimeLayout = _gameDefinition?.Id == Games.GameId.ACrackInTime,
+                    };
+                    use(reader.ReadClass(tie.Render.Bytes, tie.Tuid));
+                }
+            }
+            finally
+            {
+                foreach (ulong id in shaders) _textureShaderLoader.Shaders.Remove(id);
+                foreach (ulong id in textures) _textureShaderLoader.Textures.Remove(id);
+            }
+        }
+    }
+
     public IReadOnlyDictionary<ulong, Assets.Mobys.Moby> Mobys => _mobys.Loaded;
     public IReadOnlyDictionary<ulong, Assets.Ties.Tie> Ties => _ties.Loaded;
     public IReadOnlyDictionary<ulong, Assets.Shrubs.Shrub> Shrubs => _shrubs.Loaded;

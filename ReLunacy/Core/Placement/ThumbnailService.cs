@@ -60,6 +60,8 @@ public sealed class ThumbnailService
         public ThumbnailImage? Image;
         public Texture? Texture;
         public Scene? Scene;
+        /// <summary>Another level's class, read for its render (<see cref="GameAssetRef"/> tags).</summary>
+        public Engine.Packing.AssetCopy? Copy;
         public int Episode, Order, LastFrame;
     }
 
@@ -208,6 +210,7 @@ public sealed class ThumbnailService
             var result = job.IsCompletedSuccessfully ? job.Result : null;
             slot.Job = null;
             if (result is ThumbnailImage image) { slot.Image = image; slot.Stage = Stage.Upload; }
+            else if (result is Engine.Packing.AssetCopy copy) { slot.Copy = copy; slot.Stage = Stage.Render; }
             else if (result is SoundWaveform waveform) { slot.Waveform = waveform; slot.Stage = Stage.Ready; }
             else slot.Stage = slot.DiskOnly ? Stage.Render : Stage.Failed;
         }
@@ -384,6 +387,12 @@ public sealed class ThumbnailService
             }
         }
 
+        if (slot.Tag is GameAssetRef other)
+        {
+            StartOtherLevel(slot, other, cache);
+            return;
+        }
+
         // Rendered: looked for on disk first.
         slot.Cacheable = cache != null && !slot.Imported && !IsPendingClass(key, level);
         if (!slot.Cacheable) { slot.Stage = Stage.Render; return; }
@@ -392,6 +401,22 @@ public sealed class ThumbnailService
         slot.DiskOnly = true;
         slot.Stage = Stage.Loading;
         slot.Job = Task.Run<object?>(() => cache!.TryLoad(key, stamp));
+    }
+
+    /// <summary>Another level's class: a worker job looks for it on disk, and on a miss reads it from its level (as a copy would) for
+    /// <see cref="Gather"/> to render.</summary>
+    private void StartOtherLevel(Slot slot, GameAssetRef other, ThumbnailCache? cache)
+    {
+        if (GameAssetCopies.Source(other.Level) is not { } source || GameAssetCopies.Target() is not { } target) { slot.Stage = Stage.Failed; return; }
+        var key = slot.Key;
+        var settings = Program.Settings;
+        ulong stamp = ThumbnailCache.Combine(ThumbnailCache.Combine(_levelStamp, key.Id), $"{other.Level}|{other.Asset.Length}");
+        stamp = ThumbnailCache.Combine(stamp, $"{settings.AssetViewerBackground}|{settings.EnableLighting}|{settings.BackfaceCulling}");
+        slot.Cacheable = cache != null;
+        slot.Stamp = stamp;
+        slot.DiskOnly = false;
+        slot.Stage = Stage.Loading;
+        slot.Job = Task.Run<object?>(() => (object?)cache?.TryLoad(key, stamp) ?? GameAssetCopies.ReadForPreview(other.Asset, source, target));
     }
 
     /// <summary>A worker job: the waveform from disk, or decoded (a stream) or rendered (a Scream sound), written back.</summary>
@@ -511,6 +536,18 @@ public sealed class ThumbnailService
         }
 
         var key = slot.Key;
+        if (slot.Copy is { } copy)
+        {
+            slot.Copy = null;
+            if (LunaWindow.Instance.Reader is not { } reader) return null;
+            reader.Preview(copy, found => Detached(found switch
+            {
+                Engine.Assets.Mobys.Moby m => m.Bangles.SelectMany(b => b.Meshes),
+                Engine.Assets.Ties.Tie t => t.Meshes,
+                _ => [],
+            }));
+            return scene.Instances.Count > 0 ? scene : null;
+        }
         switch (key.Kind)
         {
             case AssetKind.Moby:

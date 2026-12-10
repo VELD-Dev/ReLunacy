@@ -813,7 +813,7 @@ public sealed class AssetsBrowserFrame : DockedFrame
                 DrawWaveform(dl, waveform, min, max, KindColour(entry.Kind));
                 return;
         }
-        if (ThumbnailService.Supports(entry.Kind) && !entry.OtherLevel)
+        if (ThumbnailService.Supports(entry.Kind))
         {
             if (thumbnails.Get(entry) is { } thumbnail) { dl.AddImage(thumbnail, min, max); return; }
             if (thumbnails.StateOf(entry.Key) == ThumbnailService.State.Pending)

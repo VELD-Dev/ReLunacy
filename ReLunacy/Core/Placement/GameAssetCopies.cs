@@ -2,6 +2,7 @@ using System.Numerics;
 using ReLunacy.Engine.Assets.Browser;
 using ReLunacy.Engine.Games;
 using ReLunacy.Engine.Loading.IO;
+using ReLunacy.Engine.Loading.Readers;
 using ReLunacy.Engine.Packing;
 using ReLunacy.Engine.Scene;
 using ReLunacy.Utility;
@@ -78,18 +79,8 @@ public static class GameAssetCopies
     {
         // Once per class: a copy already in the level is not made again.
         if (_copy != null || Frames.DockedFrames.AssetsBrowserFrame.EnsureIndex()?.Holds(asset) == true) return false;
-        var source = Levels.FirstOrDefault(l => l.Name == from);
-        var files = LunaWindow.Instance.fileManager;
-        if (source == null || files == null) return false;
-        var regions = EntityManager.Singleton.Regions;
-        var target = new CopyTarget
-        {
-            Read = files.ReadOriginal,
-            PendingShaders = [.. regions.SelectMany(r => r.PendingShaders)],
-            PendingClasses = [.. regions.SelectMany(r => r.PendingMobyClasses.Select(c => c.Tuid)), .. regions.SelectMany(r => r.PendingTieClasses.Select(c => c.Tuid))],
-            PendingTextureIds = [.. regions.SelectMany(r => r.PendingTextures.Select(t => t.Id))],
-        };
-        var takenTies = regions.SelectMany(r => r.PendingTieClasses.Select(c => c.Tuid)).ToList();
+        if (Source(from) is not { } source || Target() is not { } target) return false;
+        var takenTies = EntityManager.Singleton.Regions.SelectMany(r => r.PendingTieClasses.Select(c => c.Tuid)).ToList();
         Copying = asset;
         Status = null;
         _placeAt = placeAt is { } p ? (p, rotation) : null;
@@ -97,6 +88,50 @@ public static class GameAssetCopies
             ? AssetCopier.CopyMoby(source, asset.Tuid, target, asset.Class, asset.DefaultBlock)
             : AssetCopier.CopyTie(source, asset.Tuid, target, takenTies));
         return true;
+    }
+
+    /// <summary>A copy of <paramref name="asset"/> read for a look at it (<see cref="LevelReader.Preview"/>), on any thread; null when it
+    /// does not copy.</summary>
+    public static AssetCopy? ReadForPreview(GameAsset asset, LevelArchive source, CopyTarget target)
+    {
+        var copy = asset.Kind == GameAssetKind.Moby
+            ? AssetCopier.CopyMoby(source, asset.Tuid, target, asset.Class, asset.DefaultBlock)
+            : AssetCopier.CopyTie(source, asset.Tuid, target, []);
+        return copy.Problem == null ? copy : null;
+    }
+
+    public static LevelArchive? Source(string level) => Levels.FirstOrDefault(l => l.Name == level);
+
+    private static readonly object ReadLock = new();
+    private static object? _readFor;
+    private static readonly Dictionary<string, byte[]?> Read = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The level's file as shipped, read once per <paramref name="stamp"/> (the files and what changes them): every copy and
+    /// preview reads the same lookup and shaders, from worker threads, one read at a time.</summary>
+    private static byte[]? ReadOnce(FileManager files, object stamp, string name)
+    {
+        lock (ReadLock)
+        {
+            if (!Equals(_readFor, stamp)) { _readFor = stamp; Read.Clear(); }
+            if (!Read.TryGetValue(name, out var bytes)) Read[name] = bytes = files.ReadOriginal(name);
+            return bytes;
+        }
+    }
+
+    /// <summary>The open level as a copy's target, with what its regions queued; on the UI thread.</summary>
+    public static CopyTarget? Target()
+    {
+        if (LunaWindow.Instance.fileManager is not { } files) return null;
+        var regions = EntityManager.Singleton.Regions;
+        // A save changes the files: the project's revision, or the structure read again.
+        var stamp = (files, EntityManager.StructureVersion, Project.ProjectSession.Current?.Revision);
+        return new CopyTarget
+        {
+            Read = name => ReadOnce(files, stamp, name),
+            PendingShaders = [.. regions.SelectMany(r => r.PendingShaders)],
+            PendingClasses = [.. regions.SelectMany(r => r.PendingMobyClasses.Select(c => c.Tuid)), .. regions.SelectMany(r => r.PendingTieClasses.Select(c => c.Tuid))],
+            PendingTextureIds = [.. regions.SelectMany(r => r.PendingTextures.Select(t => t.Id))],
+        };
     }
 
     /// <summary>Queues a finished copy (it stages shaders and builds the render model, so on the UI thread) and places it when asked.</summary>
