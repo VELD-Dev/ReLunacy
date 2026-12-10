@@ -1295,7 +1295,7 @@
         "GUI_Undo_BakeLight": "bake light",
         "GUI_Undo_CreateGroup": "create group",
         "GUI_Gizmo_Move": "Move",
-        "GUI_Gizmo_MoveHelp": "Move the selection (W).",
+        "GUI_Gizmo_MoveHelp": "Move the selection (W). Alt-drag the centre onto a surface; Ctrl+Alt rests it on its base.",
         "GUI_Gizmo_Rotate": "Rotate",
         "GUI_Gizmo_RotateHelp": "Rotate the selection (E).",
         "GUI_Gizmo_Scale": "Scale",

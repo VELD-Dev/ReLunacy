@@ -138,6 +138,22 @@ public sealed class CollisionEditor
         _tieLinks[tie] = (entry.Links, matrix);
     }
 
+    /// <summary>The collision placements that move with these Ties.</summary>
+    public HashSet<CollisionPlacement> PlacementsOf(IEnumerable<Entity> entities)
+    {
+        var found = new HashSet<CollisionPlacement>();
+        if (Scene == null) return found;
+        foreach (var entity in entities)
+        {
+            if (entity is not EntityTie tie) continue;
+            FollowEntity(tie);
+            if (!_tieLinks.TryGetValue(tie, out var entry)) continue;
+            foreach (var (source, _) in entry.Links)
+                if (Scene.PlacementOf(source) is { } placement) found.Add(placement);
+        }
+        return found;
+    }
+
     /// <summary>How many collision instances move with this Tie (0 when none, or not linked yet).</summary>
     public int LinkedCollisionCount(Entity entity) =>
         entity is EntityTie tie && _tieLinks.TryGetValue(tie, out var entry) ? entry.Links.Count : 0;

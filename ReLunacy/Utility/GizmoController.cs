@@ -54,13 +54,24 @@ public class GizmoController
         Program.Settings.SaveSettingsToFile();
     }
 
-    public bool IsUsing => ImGuizmo.IsUsingAny();
+    public bool IsUsing => ImGuizmo.IsUsingAny() || _surfaceDrag != null;
 
     /// <summary>
     /// True while the cursor is over a gizmo handle. Gated on _manipulatedThisFrame since
     /// ImGuizmo.IsOver() reflects stale state from the last Manipulate() call otherwise.
     /// </summary>
-    public bool IsOver => _manipulatedThisFrame && ImGuizmo.IsOver();
+    public bool IsOver => _manipulatedThisFrame && (ImGuizmo.IsOver() || _surfaceHover);
+
+    /// <summary>The surface under a point of the viewport (pixels from its top-left), the given entities' own collision
+    /// left out: its point and its normal, facing the camera. Set by the viewport; Alt-drags need it.</summary>
+    public Func<Vector2, IReadOnlyList<Entity>, (Vector3 Point, Vector3 Normal)?>? SurfaceUnder { get; set; }
+
+    // Alt-drag of the centre handle: the pivot follows the surface under the cursor; with Ctrl the object's own
+    // lowest point along the surface normal rests on it instead. The points are the active entity's, relative to its
+    // pivot in its unrotated, unscaled frame, gathered when the drag starts.
+    private bool _surfaceHover;
+    private Vector3[]? _surfaceDrag;
+    private const float CentreHandlePixels = 10f;
 
     private bool _initialized;
     private bool _manipulatedThisFrame;
@@ -123,8 +134,10 @@ public class GizmoController
         if (others.Any(o => o.IsReadOnly)) others = [.. others.Where(o => !o.IsReadOnly)];
 
         _manipulatedThisFrame = entity != null;
+        _surfaceHover = false;
         if (entity == null)
         {
+            _surfaceDrag = null;
             EndDrag();
             _hovered = null;
             return false;
@@ -169,6 +182,16 @@ public class GizmoController
             _moonDragFrame = moonFrame;
             _moonDragUp = Core.Moon.MoonMode.Radial(transform.Translation);
             matrix = Matrix4x4.CreateFromQuaternion(moonFrame) * Matrix4x4.CreateTranslation(transform.Translation);
+        }
+
+        if (SurfaceMode(camera, entity, others, matrix.Translation, view * projection, viewportPos, viewportSize))
+        {
+            // The gizmo is drawn but takes no input, so its own centre drag does not start under the Alt one.
+            var shown = matrix;
+            ImGuizmo.Enable(false);
+            ImGuizmo.Manipulate(ref view, ref projection, operation, CurrentMode, ref shown);
+            ImGuizmo.Enable(true);
+            return _surfaceDrag != null && DragOnSurface(entity, others, viewportPos);
         }
 
         // The same composition the drag ends in, so the delta below holds only the drag.
@@ -265,6 +288,123 @@ public class GizmoController
                 target.Transform = new Transform { Translation = t, Rotation = r, Scale = Uniform(target, s, target.Transform.Scale) };
         }
         return true;
+    }
+
+    /// <summary>Whether an Alt-drag of the centre handle is under way or about to start (Alt held over the centre).
+    /// Starts it on a press there.</summary>
+    private bool SurfaceMode(Engine.Rendering.EditorCamera camera, Entity entity, IReadOnlyList<Entity> others, Vector3 pivot,
+        Matrix4x4 viewProjection, Vector2 viewportPos, Vector2 viewportSize)
+    {
+        if (_surfaceDrag != null)
+        {
+            if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) return true;
+            _surfaceDrag = null;
+            EndDrag();
+            return false;
+        }
+        var io = ImGui.GetIO();
+        if (_wasUsing || !io.KeyAlt || CurrentOperation != ImGuizmoOperation.Translate || SurfaceUnder == null) return false;
+        if (!ImGui.IsWindowHovered(ImGuiHoveredFlags.RootAndChildWindows)) return false;
+
+        var clip = Vector4.Transform(new Vector4(pivot, 1f), viewProjection);
+        if (clip.W <= 1e-6f) return false;
+        var screen = viewportPos + new Vector2(clip.X / clip.W * 0.5f + 0.5f, 0.5f - clip.Y / clip.W * 0.5f) * viewportSize;
+        var offset = io.MousePos - screen;
+        if (MathF.Abs(offset.X) > CentreHandlePixels || MathF.Abs(offset.Y) > CentreHandlePixels) return false;
+
+        _surfaceHover = true;
+        ImGui.GetWindowDrawList().AddCircle(screen, CentreHandlePixels + 3f, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 0.85f, 0.2f, 1f)), 24, 2f);
+        if (!ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return true;
+        _surfaceDrag = ContactPoints(entity);
+        _hovered = null;
+        _drag = Core.Undo.UndoManager.Singleton.Begin([entity, .. others]);
+        _wasUsing = true;
+        return true;
+    }
+
+    /// <summary>One frame of an Alt-drag: the selection moved, as one, so the pivot (or with Ctrl the object's lowest
+    /// point along the normal) lands on the surface under the cursor. Returns whether anything moved.</summary>
+    private bool DragOnSurface(Entity entity, IReadOnlyList<Entity> others, Vector2 viewportPos)
+    {
+        var selection = new[] { entity }.Concat(others).Distinct().ToList();
+        if (SurfaceUnder?.Invoke(ImGui.GetIO().MousePos - viewportPos, selection) is not { } hit) return false;
+
+        var pivot = entity.Transform.Translation;
+        var target = hit.Point;
+        if (ImGui.GetIO().KeyCtrl && _surfaceDrag is { Length: > 0 } points)
+        {
+            var transform = entity.Transform;
+            var frame = Matrix4x4.CreateScale(transform.Scale) * Matrix4x4.CreateFromQuaternion(transform.Rotation);
+            float lowest = float.MaxValue;
+            foreach (var point in points)
+                lowest = MathF.Min(lowest, Vector3.Dot(Vector3.Transform(point, frame), hit.Normal));
+            target -= hit.Normal * lowest;
+        }
+        var delta = target - pivot;
+        if (delta.LengthSquared() < 1e-12f) return false;
+
+        foreach (var item in selection)
+        {
+            if (item is EntityVolume volume)
+            {
+                var m = volume.FillMatrix;
+                m.Translation += delta;
+                volume.SetMatrix(m);
+                continue;
+            }
+            var t = item.Transform;
+            item.Transform = new Transform { Translation = t.Translation + delta, Rotation = t.Rotation, Scale = t.Scale };
+        }
+        return true;
+    }
+
+    /// <summary>Points of <paramref name="entity"/>'s shape about its pivot, before its rotation and scale: its mesh
+    /// vertices (a few thousand at most), a volume's box corners, else its bounding sphere's extremes.</summary>
+    private static Vector3[] ContactPoints(Entity entity)
+    {
+        IEnumerable<Engine.Assets.Interfaces.IMesh> meshes = entity switch
+        {
+            EntityMoby moby => moby.BaseMoby.Bangles.SelectMany(b => b.Meshes),
+            EntityTie tie => tie.BaseTie.Meshes,
+            _ => [],
+        };
+        var points = new List<Vector3>();
+        foreach (var mesh in meshes)
+        {
+            float[] p;
+            try { p = mesh.Geometry.GetVertexPositions(); }
+            catch { continue; }
+            if (p == null) continue;
+            int count = p.Length / 3;
+            int step = Math.Max(1, count / 4096);
+            for (int i = 0; i < count; i += step)
+                points.Add(new Vector3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]));
+        }
+        if (points.Count > 0) return [.. points];
+
+        if (entity is EntityVolume volume)
+        {
+            // The box the game tests, about the pivot, taken back out of the volume's rotation and scale.
+            var transform = volume.Transform;
+            if (Matrix4x4.Invert(Matrix4x4.CreateScale(transform.Scale) * Matrix4x4.CreateFromQuaternion(transform.Rotation), out var undo))
+            {
+                var shape = volume.ShapeMatrix;
+                shape.Translation = Vector3.Zero;
+                var corners = new Vector3[8];
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3((i & 1) == 0 ? -0.5f : 0.5f, (i & 2) == 0 ? -0.5f : 0.5f, (i & 4) == 0 ? -0.5f : 0.5f);
+                    corners[i] = Vector3.Transform(Vector3.Transform(corner, shape), undo);
+                }
+                return corners;
+            }
+        }
+
+        var sphere = entity.BoundingSphere;
+        if (sphere.W <= 0f) return [];
+        var centre = new Vector3(sphere.X, sphere.Y, sphere.Z);
+        return [centre + Vector3.UnitX * sphere.W, centre - Vector3.UnitX * sphere.W, centre + Vector3.UnitY * sphere.W,
+            centre - Vector3.UnitY * sphere.W, centre + Vector3.UnitZ * sphere.W, centre - Vector3.UnitZ * sphere.W];
     }
 
     /// <summary>The frame axes (east, up, north) the translate handle under the cursor moves along. The centre square moves

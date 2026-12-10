@@ -88,6 +88,7 @@ public class View3D : DockedFrame
     public View3D(GraphicsDevice gd)
     {
         FrameName = LM.Get("GUI_Frame_View3D");
+        GizmoController.SurfaceUnder = SurfaceUnder;
         Core.Undo.UndoManager.Singleton.EntityRestored += e => _restored.Add(e);
         Camera = new EditorCamera(
             Vector3.Zero,
@@ -1145,6 +1146,18 @@ public class View3D : DockedFrame
             point = Camera.Position + Camera.GetForward() * PlaceFallbackDistance;
         _placeCache = (mouse, Camera.Position, Camera.Target, point);
         return point;
+    }
+
+    /// <summary>The surface under <paramref name="mouse"/> (pixels in the image) for the gizmo's Alt-drag: the nearest collision
+    /// but the dragged Ties' own, else the moon's sphere in moon mode.</summary>
+    private (Vector3 Point, Vector3 Normal)? SurfaceUnder(Vector2 mouse, IReadOnlyList<Entity> dragged)
+    {
+        if (SurfaceProbe.ViewRay(Camera, mouse, _viewport.Size) is not { } ray) return null;
+        if (SurfaceProbe.Cast(_collisionEditor.Scene, ray.Origin, ray.Direction, skip: _collisionEditor.PlacementsOf(dragged)) is { } hit)
+            return hit;
+        if (MoonMode.Active && MoonMode.RaySurface(ray.Origin, ray.Direction) is { } point)
+            return (point, MoonMode.Radial(point));
+        return null;
     }
 
     /// <summary>The surface at the middle of the image (see <see cref="PlacementPoint"/>) and the way the camera looks, where

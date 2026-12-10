@@ -29,8 +29,10 @@ public static class SurfaceProbe
         return (camera.Position, Vector3.Normalize(direction));
     }
 
-    /// <summary>The nearest surface along the ray within <paramref name="maxDistance"/>: its point and its normal, facing the ray.</summary>
-    public static (Vector3 Point, Vector3 Normal)? Cast(CollisionScene? scene, Vector3 origin, Vector3 direction, float maxDistance = 2000f)
+    /// <summary>The nearest surface along the ray within <paramref name="maxDistance"/>, <paramref name="skip"/> left out: its point
+    /// and its normal, facing the ray.</summary>
+    public static (Vector3 Point, Vector3 Normal)? Cast(CollisionScene? scene, Vector3 origin, Vector3 direction, float maxDistance = 2000f,
+        IReadOnlySet<CollisionPlacement>? skip = null)
     {
         if (scene == null) return null;
         float best = maxDistance;
@@ -38,6 +40,7 @@ public static class SurfaceProbe
         bool hit = false;
         foreach (var placement in scene.Placements)
         {
+            if (skip != null && skip.Contains(placement)) continue;
             if (!HitsBox(origin, direction, placement.WorldMin, placement.WorldMax, best)) continue;
             if (!Matrix4x4.Invert(placement.Transform, out var inverse)) continue;
             // Not normalised, so the distance along it is the world ray's own.
