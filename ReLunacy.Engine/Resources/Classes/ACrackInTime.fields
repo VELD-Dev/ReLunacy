@@ -75,7 +75,7 @@ enum SpawnRule : u32
     ReplayUnlessBroken = 7;
 }
 
-class 0x6 IGG_GameObjectUpdate
+class 0x6 IGGGameObjectUpdate
 {
     [0x4, u32, runtime] Class number = "Filled in by the game.";
 }
@@ -168,12 +168,12 @@ class 0xD8 PickupSpecialBase : 0xD7
     [0xE4, Volume] Pickup Trigger = "Volume that triggers pickup and camera";
 }
 
-class 0xE5 HERO_HeroBase : 0x52E
+class 0xE5 HeroHeroBase : 0x52E
 {
     [0x6C, u32] = "Used by the script function is_hoverboot_thrusting.";
 }
 
-class 0xF6 HERO_HeroCharacter : 0xE5
+class 0xF6 HeroHeroCharacter : 0xE5
 {
     [0x11BC, u32] = "Used by the script function ratchet_arm_nefarious_disguise.";
     [0x11FC, bool] = "Used by the script function ratchet_arm_nefarious_disguise.";
@@ -308,6 +308,10 @@ class 0x148 : 0x47
     [0x60, component(0xC), runtime] Moby link = "Handle of a Moby it follows.";
     [0x80, component(0x10), runtime] Vector = "A vector it works with.";
     [0x98, float] Damage = "Damage it deals.";
+}
+
+class 0x149 : 0x148
+{
 }
 
 class 0x14A : 0x149
@@ -454,8 +458,6 @@ class 0x187 NPCBase : 0x160
     [0xD18, u32] = "Used by the script function npc_get_attention.";
     [0xD1C, u32] = "Used by the script function npc_get_attention.";
     [0xD20, u32] = "Used by the script functions npc_goto, npc_patrol, npc_stop.";
-    [0xD24, u32] Visible = "Used by the script function npc_vorselon_set_visible.";
-    [0xD28, bool] Visible = "Used by the script function npc_vorselon_set_visible.";
 }
 
 class 0x18E : 0x148
@@ -465,7 +467,7 @@ class 0x18E : 0x148
     [0xE0, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x192 clank : 0xF6
+class 0x192 Clank : 0xF6
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x2094, float, runtime] Factor = "A scale it moves or sizes something by.";
@@ -478,12 +480,12 @@ class 0x196 : 0x47
     [0xB8, float, runtime] Factor 2 = "A scale it moves or sizes something by.";
 }
 
-class 0x198 smuggler : 0x187
+class 0x198 Smuggler : 0x187
 {
     [0xD24, ref] = "";
 }
 
-class 0x19A swamp flyer / wasp : 0x181
+class 0x19A SwampFlyerWasp : 0x181
 {
 }
 
@@ -499,7 +501,6 @@ class 0x1FD : 0x15C
 
 class 0x201 PlatformBase : 0x47
 {
-    [0x11C, float] Speed = "Used by the script function gear_hazard_set_speed.";
 }
 
 class 0x202 SoundEnvironment : 0xCF
@@ -602,7 +603,7 @@ class 0x22E CamArgFixedZoom : 0xD1
 {
 }
 
-class 0x238 space object base : 0x47
+class 0x238 SpaceObjectBase : 0x47
 {
     [0x60, float] = "";
     [0x64, float] = "";
@@ -658,7 +659,9 @@ class 0x24C PathFollower : 0x47
     [0x547, bool] Moby flag = "";
     [0x548, bool] Targetable = "";
     [0x549, bool] Start hidden = "";
-    [0x54A, float] Far draw distance = "";
+    [0x54A, bool] = "";
+    [0x54C, float] = "";
+    [0x550, float] Far draw distance = "";
 }
 
 class 0x24D Taxi : 0x24C
@@ -731,6 +734,10 @@ class 0x273 : 0x148
     [0xB0, component(0x10), runtime] Vector = "A vector it works with.";
 }
 
+class 0x274 : 0x154
+{
+}
+
 class 0x287 : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
@@ -739,7 +746,7 @@ class 0x287 : 0x47
     [0x438, float, runtime] Timer 2 = "Counts down to zero.";
 }
 
-class 0x28F Aphelion (ship hero) : 0xE5
+class 0x28F AphelionShipHero : 0xE5
 {
     [0x70, component(0x98)] Prompt = "The prompt shown near the object.";
     [0xC8, text] Prompt text = "Text of the prompt.";
@@ -786,7 +793,7 @@ class 0x28F Aphelion (ship hero) : 0xE5
     [0x1A04, bool] = "Used by the script function space_land_ship.";
 }
 
-class 0x290 stationary laser : 0x47
+class 0x290 StationaryLaser : 0x47
 {
     [0x5C, u16, runtime] State = "";
     [0x6C, float] First part = "";
@@ -845,7 +852,7 @@ class 0x2C5 ShotTargetHook : 0x245
 {
 }
 
-class 0x2C9 aphelion_zoni : 0x47
+class 0x2C9 AphelionZoni : 0x47
 {
     [0xB8, text] Flyoff Prompt = "";
     [0xC4, float] = "";
@@ -888,7 +895,7 @@ class 0x2D4 BreakableMetalCrate : 0x291
 {
 }
 
-class 0x2E2 camarggravtube : 0xD1
+class 0x2E2 CamArgGravTube : 0xD1
 {
 }
 
@@ -896,7 +903,7 @@ class 0x2E7 BreakableAmmoCrate : 0x291
 {
 }
 
-class 0x2EC machine burner : 0x47
+class 0x2EC MachineBurner : 0x47
 {
     [0x70, float] Burn Duration = "For how long does the fire last ?";
     [0x74, float] Idle Duration = "For how long does the burner remain idle between blasts ?";
@@ -994,7 +1001,7 @@ class 0x34E : 0x47
     [0x64, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x358 tj_ago_arena_crowd : 0x47
+class 0x358 TjAgoArenaCrowd : 0x47
 {
 }
 
@@ -1153,7 +1160,7 @@ class 0x3C8 DropShipBase : 0x47
     [0x108, Path] = "";
 }
 
-class 0x3CC swingcam : 0xD1
+class 0x3CC SwingCam : 0xD1
 {
 }
 
@@ -1296,6 +1303,10 @@ class 0x448 : 0x56A
     [0x310, float, runtime] Timer = "Counts down to zero.";
 }
 
+class 0x44B : 0x47
+{
+}
+
 class 0x44C : 0x44B
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
@@ -1389,7 +1400,7 @@ class 0x4BC SpaceMoon : 0x11E
     [0xEE, bool] Station = "Ticked on the junk trader stations. The game does not seem to read it.";
 }
 
-class 0x4BF spinner bot : 0x181
+class 0x4BF SpinnerBot : 0x181
 {
 }
 
@@ -1419,7 +1430,7 @@ class 0x4C2 SpacePlanet : 0x11D
     [0xF4, u32, runtime] Barrier state = "";
 }
 
-class 0x4C4 space NPC : 0x47
+class 0x4C4 SpaceNPC : 0x47
 {
     [0x70, component(0x98)] Prompt = "The prompt shown near the object.";
     [0xC8, text] Prompt text = "Text of the prompt.";
@@ -1438,7 +1449,7 @@ class 0x4C4 space NPC : 0x47
     [0x124, float] = "";
 }
 
-class 0x4C7 azimuth : 0x141
+class 0x4C7 Azimuth : 0x141
 {
     [0x142C, float] Chase distance = "Used by the script function azimuth_set_chase_distance.";
     [0x1430, u32] Chase distance = "Used by the script function azimuth_set_chase_distance.";
@@ -1451,17 +1462,17 @@ class 0x4C7 azimuth : 0x141
     [0x1498, float] = "Used by the script function azimuth_setup_deathblows.";
 }
 
-class 0x4D3 NavClue_NavPoint : 0x11D
+class 0x4D3 NavClueNavPoint : 0x11D
 {
 }
 
-class 0x4D4 NavClue_NavNetwork : 0x11D
+class 0x4D4 NavClueNavNetwork : 0x11D
 {
     [0x14, Scent] = "";
     [0x18, ref] = "";
 }
 
-class 0x4D6 cluesupersoakerfillup : 0x11D
+class 0x4D6 ClueSuperSoakerFillUp : 0x11D
 {
     [0x18, Path] Mask path = "Seems to be used to define specific areas (very specific) as omnisoaker fillers";
 }
@@ -1483,7 +1494,7 @@ class 0x4E0 : 0x522
     [0x1A0, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x4E1 Agorian warrior : 0x181
+class 0x4E1 AgorianWarrior : 0x181
 {
     [0xCF4, float] Rush dists = "Used by the script function agorian_set_rush_dists.";
     [0xCF8, float] Rush dists = "Used by the script function agorian_set_rush_dists.";
@@ -1507,7 +1518,7 @@ class 0x51C : 0x47
     [0x250, component(0x10), runtime] Vector = "A vector it works with.";
 }
 
-class 0x51E kb_great_clock_time_record_pad : 0x47
+class 0x51E KbGreatClockTimeRecordPad : 0x47
 {
     [0x8C, u32] = "Used by the script function clone_pad_delete_all.";
     [0x90, Volume] = "";
@@ -1528,6 +1539,10 @@ class 0x521 : 0x148
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0xC0, float, runtime] Timer = "Counts down to zero.";
+}
+
+class 0x522 : 0x521
+{
 }
 
 class 0x52E PlayerBase : 0x47
@@ -1564,6 +1579,7 @@ class 0x54A DoorAnimated : 0x548
 
 class 0x54D PlatformRotating : 0x201
 {
+    [0x11C, float] Speed = "First number of the script function gear_hazard_set_speed.";
     [0x120, bool32] Unk = "";
     [0x124, bool] b1 Rotation Direction? = "(4 bytes)";
     [0x125, bool] b2 Rotation Direction? = "";
@@ -1571,7 +1587,7 @@ class 0x54D PlatformRotating : 0x201
     [0x127, bool] b4 Rotation Direction? = "";
 }
 
-class 0x54E battery bot : 0x181
+class 0x54E BatteryBot : 0x181
 {
     [0x940, ref] = "";
     [0xC80, Area] Area of flee paths = "";
@@ -1609,7 +1625,7 @@ class 0x556 SpaceAsteroid : 0x67D
     [0x528, bool] Irradiated = "A radioactive asteroid: it damages the ship nearby.";
 }
 
-class 0x55B ant_swarm : 0x47
+class 0x55B AntSwarm : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x80, component(0x10), runtime] Vector = "A vector it works with.";
@@ -1682,7 +1698,7 @@ class 0x56E Destructible : 0x56A
 {
 }
 
-class 0x570 hydro plant : 0x47
+class 0x570 HydroPlant : 0x47
 {
 }
 
@@ -1692,11 +1708,11 @@ class 0x571 : 0x521
     [0x104, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x573 ambrosia_plant : 0x47
+class 0x573 AmbrosiaPlant : 0x47
 {
 }
 
-class 0x577 hoverboot ramp / kick pad : 0x2B6
+class 0x577 HoverbootRampKickPad : 0x2B6
 {
     [0xC8, Path] Flight path = "Its ends are moved onto the two pads by the game.";
     [0xCC, Volume] Trigger volume = "";
@@ -1728,11 +1744,11 @@ class 0x586 : 0x148
     [0x598, float, runtime] Timer 3 = "Counts down to zero.";
 }
 
-class 0x589 PlatformGrappleWinding
+class 0x589 PlatformGrappleWinding : 0x4D
 {
 }
 
-class 0x590 Agorian battlebot : 0x181
+class 0x590 AgorianBattlebot : 0x181
 {
 }
 
@@ -1752,7 +1768,7 @@ class 0x591 GenericPrompt : 0x47
     [0x15C, bool] = "";
 }
 
-class 0x598 lv_ant_swarm_spawner : 0x47
+class 0x598 LvAntSwarmSpawner : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x74, float, runtime] Timer = "Counts down to zero.";
@@ -1764,7 +1780,7 @@ class 0x59D ClueSwarmBridge : 0x11D
     [0x18, Path] = "";
 }
 
-class 0x5A0 PlatformGrappleAutoSpring
+class 0x5A0 PlatformGrappleAutoSpring : 0x4D
 {
     [0x468, Moby] Bolt crank = "A bolt crank (two instances).";
     [0x488, float] Launch strength = "";
@@ -1777,13 +1793,13 @@ class 0x5A2 : 0x154
     [0x1B4, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x5A3 custom_pistol : 0x154
+class 0x5A3 CustomPistol : 0x154
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x174, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x5A4 custom_shotgun : 0x154
+class 0x5A4 CustomShotgun : 0x154
 {
 }
 
@@ -1794,7 +1810,7 @@ class 0x5A5 : 0x148
     [0x12C, float, runtime] Damage = "Damage it deals.";
 }
 
-class 0x5AC battery bot socket : 0x47
+class 0x5AC BatteryBotSocket : 0x47
 {
     [0x5C, Moby, runtime] Attached Socket Bot = "Used by the script function get_attached_battery_bot.";
 }
@@ -1811,17 +1827,17 @@ class 0x5AF ConveyorSmasher : 0x47
     [0x76, u16] = "Used by the script functions open_smasher, close_smasher, restart_smasher.";
 }
 
-class 0x5B0 junk trader : 0x187
+class 0x5B0 JunkTrader : 0x187
 {
 }
 
-class 0x5B7 webtacle_wall : 0x54A
+class 0x5B7 WebtacleWall : 0x54A
 {
     [0x10C, ref] = "";
     [0x11C, float] = "Used by the script function is_webtacle_thrashing.";
 }
 
-class 0x5BE hydra : 0x181
+class 0x5BE Hydra : 0x181
 {
     [0xC40, u32] = "Used by the script function hydra_tank_kill.";
     [0xDB0, u32] = "Used by the script function hydra_tank_kill.";
@@ -1848,11 +1864,11 @@ class 0x5C0 : 0x148
     [0x110, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x5C6 PlatformGrappleJunkDoor
+class 0x5C6 PlatformGrappleJunkDoor : 0x4D
 {
 }
 
-class 0x5D2 hoverboot_bolt_crank : 0x425
+class 0x5D2 HoverbootBoltCrank : 0x425
 {
     [0x3D0, Controller] Crank Camera = "";
     [0x3D4, Volume] = "";
@@ -1876,7 +1892,7 @@ class 0x5D3 Zoni : 0x181
     [0xCC0, u32] = "Used by the script function zoni_resurrect.";
 }
 
-class 0x5D6 panel_hydroid : 0x47
+class 0x5D6 PanelHydroid : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x6DC, float, runtime] Timer 1 = "Counts down to zero.";
@@ -1889,11 +1905,11 @@ class 0x5D7 : 0x181
     [0xC04, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x5DA grind_vine_seed : 0x47
+class 0x5DA GrindVineSeed : 0x47
 {
 }
 
-class 0x5DC clue_grindvine_patch : 0x11D
+class 0x5DC ClueGrindVinePatch : 0x11D
 {
 }
 
@@ -1902,7 +1918,7 @@ class 0x5E0 Fongoid : 0x187
     [0xD44, Pod] = "";
 }
 
-class 0x5E4 dropship_a_agorian : 0x3C8
+class 0x5E4 DropshipAAgorian : 0x3C8
 {
     [0x578, Pod] = "";
     [0x57C, Pod] = "";
@@ -1919,7 +1935,7 @@ class 0x5E5 : 0x148
     [0xE4, float] Damage = "Damage it deals.";
 }
 
-class 0x5E8 spawner_cannon : 0x47
+class 0x5E8 SpawnerCannon : 0x47
 {
     [0x6C, Path] = "";
     [0x70, Volume] = "";
@@ -1934,7 +1950,7 @@ class 0x5EC : 0x18E
     [0x104, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x5EE zoni_vessel : 0xD8
+class 0x5EE ZoniVessel : 0xD8
 {
 }
 
@@ -1945,7 +1961,7 @@ class 0x5F1 : 0x154
     [0x1F4, float, runtime] Timer 2 = "Counts down to zero.";
 }
 
-class 0x5F5 general_ship : 0x47
+class 0x5F5 GeneralShip : 0x47
 {
     [0x5CC, Area] = "";
     [0x5D8, Volume] = "";
@@ -1972,7 +1988,7 @@ class 0x607 : 0x47
     [0x930, component(0x10), runtime] Vector = "A vector it works with.";
 }
 
-class 0x60A first_t_bridge : 0x553
+class 0x60A FirstTBridge : 0x553
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x138, float, runtime] Timer = "Counts down to zero.";
@@ -1982,7 +1998,7 @@ class 0x60B CollisionSticker : 0x47
 {
 }
 
-class 0x60E hangar_turret : 0x366
+class 0x60E HangarTurret : 0x366
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x630, float, runtime] Timer = "Counts down to zero.";
@@ -1994,7 +2010,7 @@ class 0x611 : 0x148
     [0xE4, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x613 agorian_strafer : 0x47
+class 0x613 AgorianStrafer : 0x47
 {
     [0x570, Path] = "";
     [0x574, Area] = "";
@@ -2012,7 +2028,7 @@ class 0x615 : 0x148
     [0xC4, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x616 parking_arm : 0x47
+class 0x616 ParkingArm : 0x47
 {
     [0x6C, Moby] = "";
     [0x70, Moby] = "";
@@ -2021,7 +2037,7 @@ class 0x616 parking_arm : 0x47
     [0x7C, Path] = "";
 }
 
-class 0x61C destructible junk pile : 0x56E
+class 0x61C DestructibleJunkPile : 0x56E
 {
 }
 
@@ -2064,7 +2080,7 @@ class 0x62D CamArgPathTraveler : 0x47
 {
 }
 
-class 0x630 tb_gc_clanksub_tile_platform : 0x201
+class 0x630 TbGcClanksubTilePlatform : 0x201
 {
     [0x2B0, Pod] = "";
 }
@@ -2075,17 +2091,17 @@ class 0x631 : 0x47
     [0x90, component(0x10), runtime] Vector = "A vector it works with.";
 }
 
-class 0x63D prized junk pickup : 0xD8
+class 0x63D PrizedJunkPickup : 0xD8
 {
 }
 
-class 0x63F machine_sawblade_hazard : 0x47
+class 0x63F MachineSawbladeHazard : 0x47
 {
     [0x7C, u16] = "Used by the script functions open_saw, close_saw, restart_saw.";
     [0x7E, u16] = "Used by the script functions open_saw, close_saw, restart_saw.";
 }
 
-class 0x643 flare : 0xD7
+class 0x643 Flare : 0xD7
 {
     [0x110, u32] = "Used by the script function reset_flares.";
     [0x120, u32] = "Used by the script function reset_flares.";
@@ -2096,7 +2112,7 @@ class 0x645 ConfirmPrompt : 0x47
     [0x168, Pod] = "";
 }
 
-class 0x646 qwark : 0x141
+class 0x646 Qwark : 0x141
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x1460, float, runtime] Timer 1 = "Counts down to zero.";
@@ -2108,7 +2124,7 @@ class 0x646 qwark : 0x141
     [0x149C, float] = "Used by the script function qwark_setup_deathblows.";
 }
 
-class 0x647 death_beam_asteroid : 0x56A
+class 0x647 DeathBeamAsteroid : 0x56A
 {
     [0x5F0, Path] = "";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
@@ -2139,7 +2155,7 @@ class 0x653 : 0x154
     [0x17C, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x65B crank-driven platform : 0x47
+class 0x65B CrankDrivenPlatform : 0x47
 {
     [0x84, Volume] Start volume = "";
     [0x88, Volume] End volume = "";
@@ -2147,7 +2163,7 @@ class 0x65B crank-driven platform : 0x47
     [0x90, Moby] Swingshot target = "A swingshot target that drives it instead.";
 }
 
-class 0x65C planetgamec : 0x47
+class 0x65C PlanetGameC : 0x47
 {
     [0x5C, u32] Incomplete = "Used by the script function ftg_set_incomplete.";
     [0x80, u32] = "Used by the script function ftg_set_incomplete.";
@@ -2159,7 +2175,7 @@ class 0x65C planetgamec : 0x47
     [0x190, Controller] = "";
 }
 
-class 0x665 winch crank : 0x425
+class 0x665 WinchCrank : 0x425
 {
 }
 
@@ -2171,7 +2187,7 @@ class 0x667 : 0x148
     [0xF0, component(0x10), runtime] Vector = "A vector it works with.";
 }
 
-class 0x668 blaster_game : 0x47
+class 0x668 BlasterGame : 0x47
 {
     [0xD8, text] Prompt Text = "MBRH prompt text !";
     [0xDC, Volume] Prompt Volume = "MBRH prompt volume !";
@@ -2179,7 +2195,7 @@ class 0x668 blaster_game : 0x47
     [0x157, bool] Arcade game = "Whether this arcade is a playable arcade game or not\n(Can run MBRH or nah ?)";
 }
 
-class 0x669 qwark_door : 0x47
+class 0x669 QwarkDoor : 0x47
 {
     [0x68, u32] Broken = "Used by the script functions qwark_door_set_broken, qwark_door_manual_break.";
     [0x6C, u32] = "Used by the script function qwark_door_enable_break.";
@@ -2187,7 +2203,7 @@ class 0x669 qwark_door : 0x47
     [0x74, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x66A blob : 0x181
+class 0x66A Blob : 0x181
 {
     [0x920, u32] 322 = "";
     [0xB74, float] = "";
@@ -2216,6 +2232,10 @@ class 0x66A blob : 0x181
     [0xC78, bool] = "Used by the script function blob_scripted_combine.";
 }
 
+class 0x66C : 0x47
+{
+}
+
 class 0x671 : 0x66C
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
@@ -2229,7 +2249,7 @@ class 0x674 : 0x148
     [0xB0, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x678 kb_great_clock_pressure_pad : 0x213
+class 0x678 KbGreatClockPressurePad : 0x213
 {
 }
 
@@ -2239,7 +2259,7 @@ class 0x67B : 0x66C
     [0xF4, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x67D space drifting object base : 0x238
+class 0x67D SpaceDriftingObjectBase : 0x238
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x4D0, component(0x10), runtime] Vector 1 = "A vector it works with.";
@@ -2278,11 +2298,11 @@ class 0x694 : 0x238
     [0x500, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x699 Nefarious swarmer : 0x181
+class 0x699 NefariousSwarmer : 0x181
 {
 }
 
-class 0x69A Nefarious trooper : 0x181
+class 0x69A NefariousTrooper : 0x181
 {
     [0x920, u32] 409 = "409 on all enemies it seems";
     [0xB74, float] = "";
@@ -2308,7 +2328,7 @@ class 0x69A Nefarious trooper : 0x181
     [0xEDC, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x69D EnemyStateFollowTarget_DebugData : 0x3ED
+class 0x69D EnemyStateFollowTargetDebugData : 0x3ED
 {
     [0x1C0, Moby] = "";
     [0x1C4, Moby] = "";
@@ -2316,30 +2336,30 @@ class 0x69D EnemyStateFollowTarget_DebugData : 0x3ED
     [0x1CC, ref] = "";
 }
 
-class 0x69F clueazimuthship : 0x11D
+class 0x69F ClueAzimuthShip : 0x11D
 {
     [0x24, Moby] = "";
     [0x28, Volume] = "";
 }
 
-class 0x6A0 azimuth_tankbstrafe : 0x47
+class 0x6A0 AzimuthTankbstrafe : 0x47
 {
     [0x110, Path] = "";
 }
 
-class 0x6A3 dice_crate : 0x47
+class 0x6A3 DiceCrate : 0x47
 {
 }
 
-class 0x6A4 camo crate : 0x291
+class 0x6A4 CamoCrate : 0x291
 {
 }
 
-class 0x6A9 orvus : 0x187
+class 0x6A9 Orvus : 0x187
 {
 }
 
-class 0x6AF gas_room_pad : 0x2B6
+class 0x6AF GasRoomPad : 0x2B6
 {
     [0x118, u32] = "Used by the script function multipad_set.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
@@ -2351,7 +2371,7 @@ class 0x6B2 Terachnoid : 0x187
     [0xD24, Area] = "";
 }
 
-class 0x6BD blob_spawner : 0x47
+class 0x6BD BlobSpawner : 0x47
 {
     [0x50C, Pod] = "";
     [0x510, Pod] = "";
@@ -2364,16 +2384,16 @@ class 0x6C0 : 0x47
     [0x94, float] Damage = "Damage it deals.";
 }
 
-class 0x6C7 subcon_mini_qwark : 0x181
+class 0x6C7 SubconMiniQwark : 0x181
 {
 }
 
-class 0x6CA clueallyjumpspot : 0x11D
+class 0x6CA ClueAllyJumpSpot : 0x11D
 {
     [0x14, Volume] = "";
 }
 
-class 0x6CD nefarious_large_trooper : 0x181
+class 0x6CD NefariousLargeTrooper : 0x181
 {
     [0xBF4, Volume] = "";
     [0xBF8, Area] = "";
@@ -2388,27 +2408,27 @@ class 0x6CD nefarious_large_trooper : 0x181
     [0xC40, float, runtime] Timer 3 = "Counts down to zero.";
 }
 
-class 0x6CE fongoid_staff_panel : 0x47
+class 0x6CE FongoidStaffPanel : 0x47
 {
 }
 
-class 0x6D0 stellar_leviathan : 0x181
+class 0x6D0 StellarLeviathan : 0x181
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0xA80, component(0x10), runtime] Vector = "A vector it works with.";
     [0xA90, Path] = "";
 }
 
-class 0x6D4 timed floating platform : 0x47
+class 0x6D4 TimedFloatingPlatform : 0x47
 {
     [0x6C, float] Per-instance time = "";
 }
 
-class 0x6D5 soaker refill tank : 0x47
+class 0x6D5 SoakerRefillTank : 0x47
 {
 }
 
-class 0x6D7 vacuum pad / transport tube : 0x47
+class 0x6D7 VacuumPadTransportTube : 0x47
 {
     [0x5C, Moby] Destination Pad = "The pad at the other end.\n(None if not an actual TP pad)";
     [0x60, Controller] Camera = "";
@@ -2424,11 +2444,11 @@ class 0x6D7 vacuum pad / transport tube : 0x47
     [0xFF, u8, runtime] Prompt button state = "";
 }
 
-class 0x6DC zolar_bridge_chunks : 0x47
+class 0x6DC ZolarBridgeChunks : 0x47
 {
 }
 
-class 0x6E0 nefarious_dropship : 0x181
+class 0x6E0 NefariousDropship : 0x181
 {
     [0x1218, ref list] Actions = "Its flight and drop steps.";
     [0x121C, u32, runtime] Action count = "";
@@ -2441,7 +2461,7 @@ class 0x6E3 SpaceAsteroidField : 0xCF
     [0x30, Pod] Asteroids = "Pod of the field's asteroids.";
 }
 
-class 0x6E7 sigmund : 0x187
+class 0x6E7 Sigmund : 0x187
 {
     [0xD30, u32] = "";
     [0x1000, float] = "Used by the script function sigmund_harrass.";
@@ -2454,14 +2474,14 @@ class 0x6E7 sigmund : 0x187
     [0x101F, bool] = "Used by the script functions sigmund_holo_intro, sigmund_holo_outro.";
 }
 
-class 0x6E8 hbs_boss : 0x181
+class 0x6E8 HbsBoss : 0x181
 {
     [0xBF0, Volume] = "";
     [0xBF4, Pod] = "";
     [0xBF8, Pod] = "";
 }
 
-class 0x6ED galacton_first : 0x181
+class 0x6ED GalactonFirst : 0x181
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x920, component(0x10), runtime] Vector = "A vector it works with.";
@@ -2476,19 +2496,19 @@ class 0x6F6 : 0x148
     [0xC0, component(0x10), runtime] Vector = "A vector it works with.";
 }
 
-class 0x6FC versa bolt : 0x47
+class 0x6FC VersaBolt : 0x47
 {
 }
 
-class 0x706 armor pad : 0x47
+class 0x706 ArmorPad : 0x47
 {
 }
 
-class 0x708 tb_gc_ringa : 0x54D
+class 0x708 TbGcRinga : 0x54D
 {
 }
 
-class 0x70D axiom_cargo : 0x47
+class 0x70D AxiomCargo : 0x47
 {
     [0x60, Moby] = "";
     [0x64, Pod] = "";
@@ -2500,7 +2520,7 @@ class 0x70F : 0x47
     [0x120, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x713 zapper : 0xCF
+class 0x713 Zapper : 0xCF
 {
     [0x14, Pod] = "";
 }
@@ -2518,17 +2538,17 @@ class 0x714 SpaceAttackController : 0xCF
     [0x58, u32] Bombers per wave, maximum = "";
 }
 
-class 0x719 custom weapon part pickup : 0xD8
+class 0x719 CustomWeaponPartPickup : 0xD8
 {
     [0xEC, ConstructoParts] Constructo Part = "Different on each of the 17 instances.";
 }
 
-class 0x71A rotating_magboot_laser_emitters : 0x47
+class 0x71A RotatingMagbootLaserEmitters : 0x47
 {
     [0x60, Moby] = "";
 }
 
-class 0x720 sr_great_clock_elevator_standard : 0x26E
+class 0x720 SrGreatClockElevatorStandard : 0x26E
 {
     [0x184, Moby] = "";
 }
@@ -2539,26 +2559,26 @@ class 0x722 : 0xCF
     [0xA4C, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x72B poison_fog : 0xCF
+class 0x72B PoisonFog : 0xCF
 {
 }
 
-class 0x72C landing pad beam : 0x47
+class 0x72C LandingPadBeam : 0x47
 {
     [0x5C, component(0x24)] Reward = "No reward: cleared by the game.";
     [0x80, Volume] Take-off volume = "Where Ratchet stands to take off.";
     [0x84, Volume] Respawn volume = "Checkpoint used on the junk trader stations.";
 }
 
-class 0x730 a_target : 0x11D
+class 0x730 ATarget : 0x11D
 {
 }
 
-class 0x739 occular_scanner : 0x47
+class 0x739 OccularScanner : 0x47
 {
 }
 
-class 0x73B electric_arc_master : 0xCF
+class 0x73B ElectricArcMaster : 0xCF
 {
     [0x14, float] = "";
     [0x18, float] = "";
@@ -2569,7 +2589,7 @@ class 0x73B electric_arc_master : 0xCF
     [0x40, float] = "";
 }
 
-class 0x73D water_tower_a : 0x56A
+class 0x73D WaterTowerA : 0x56A
 {
 }
 
@@ -2579,20 +2599,20 @@ class 0x73F : 0x74B
     [0x1B4, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x740 ping_pong_gears_machine
+class 0x740 PingPongGearsMachine : 0x201
 {
 }
 
-class 0x741 kb_gc_power_cord_straight_m : 0x47
+class 0x741 KbGcPowerCordStraightM : 0x47
 {
     [0x5C, Moby] = "";
 }
 
-class 0x744 puzzle_fancydoor : 0x54A
+class 0x744 PuzzleFancydoor : 0x54A
 {
 }
 
-class 0x745 lawrence_holo : 0x187
+class 0x745 LawrenceHolo : 0x187
 {
 }
 
@@ -2610,7 +2630,7 @@ class 0x747 : 0x47
     [0x970, component(0x10), runtime] Vector = "A vector it works with.";
 }
 
-class 0x749 boss_trooper : 0x181
+class 0x749 BossTrooper : 0x181
 {
     [0xBE8, Clue] = "";
     [0xBF0, ref] = "";
@@ -2623,14 +2643,14 @@ class 0x74B : 0x148
     [0x110, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x74C tumbler_puzzle : 0x47
+class 0x74C TumblerPuzzle : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x3E0, float, runtime] Timer = "Counts down to zero.";
     [0x430, ref] = "";
 }
 
-class 0x74D swarm_block : 0x47
+class 0x74D SwarmBlock : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x68, float] Factor = "A scale it moves or sizes something by.";
@@ -2654,14 +2674,14 @@ class 0x757 DerelictShip : 0x238
 {
 }
 
-class 0x75D SpaceAttackController (Agorian) : 0x714
+class 0x75D SpaceAttackControllerAgorian : 0x714
 {
     icon SpaceAttackController;
     [0x5C, bool] Advanced fighters = "";
     [0x5D, bool] Advanced bombers = "";
 }
 
-class 0x75E SpaceAttackController (Nefarious) : 0x714
+class 0x75E SpaceAttackControllerNefarious : 0x714
 {
     icon SpaceAttackController;
     [0x5C, bool] Advanced fighters = "";
@@ -2685,11 +2705,11 @@ class 0x760 : 0x47
     [0xD8, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x762 jn_axm_planter_breakable : 0x569
+class 0x762 JnAxmPlanterBreakable : 0x569
 {
 }
 
-class 0x765 Vorselon's ship : 0x47
+class 0x765 VorselonsShip : 0x47
 {
     [0x80, float] = "";
     [0xD4, Volume] Inner volume = "";
@@ -2712,26 +2732,26 @@ class 0x76E : 0x238
     [0x4E4, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x773 cluehbsambientmovement : 0x11D
+class 0x773 ClueHbsAmbientMovement : 0x11D
 {
 }
 
-class 0x774 cluehbsbounce : 0x11D
+class 0x774 ClueHbsBounce : 0x11D
 {
 }
 
-class 0x775 hsb_ambient : 0x181
+class 0x775 HsbAmbient : 0x181
 {
     [0xBE0, Scent] = "";
     [0xBE4, Path] = "";
 }
 
-class 0x77B boss_azimuth : 0x181
+class 0x77B BossAzimuth : 0x181
 {
     [0x9A0, Volume] = "";
 }
 
-class 0x788 boss_cassy : 0x181
+class 0x788 BossCassy : 0x181
 {
     [0x93C, Volume] = "";
     [0x940, Path] = "";
@@ -2743,11 +2763,11 @@ class 0x788 boss_cassy : 0x181
     [0xA3D, bool] = "Used by the script function cassy_exit_arena.";
 }
 
-class 0x789 cam_gcb_subcon_puzzle_cham_button : 0xD1
+class 0x789 CamGcbSubconPuzzleChamButton : 0xD1
 {
 }
 
-class 0x78F tb_gc_clanksub_zoniscreen : 0x19F
+class 0x78F TbGcClanksubZoniscreen : 0x19F
 {
     [0x60, Moby] Moby 1 = "Moby that will be rendered in that render target";
     [0x64, Moby] Moby 2 = "";
@@ -2758,7 +2778,7 @@ class 0x78F tb_gc_clanksub_zoniscreen : 0x19F
     [0x78, float] Render Distance? = "";
 }
 
-class 0x790 gcb_subcon_tube : 0x47
+class 0x790 GcbSubconTube : 0x47
 {
     [0x108, Moby] = "";
     [0x10C, Moby] = "";
@@ -2769,7 +2789,7 @@ class 0x790 gcb_subcon_tube : 0x47
     [0x120, Moby] = "";
 }
 
-class 0x796 space mission ship : 0x67D
+class 0x796 SpaceMissionShip : 0x67D
 {
     [0x510, u32] = "Used by the script function space_make_attacker.";
     [0x514, Controller] Attack controller = "Enemy ships ambush around this ship.";
@@ -2777,12 +2797,12 @@ class 0x796 space mission ship : 0x67D
     [0x51C, bool] = "Used by the script function space_make_attacker.";
 }
 
-class 0x79B kb_gc_fixable_sconce_b : 0x569
+class 0x79B KbGcFixableSconceB : 0x569
 {
     [0x218, u32] = "Used by the script functions fixable_fix, fixable_break.";
 }
 
-class 0x79C sigmund_squawk_box : 0x47
+class 0x79C SigmundSquawkBox : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x6C, float, runtime] Timer = "Counts down to zero.";
@@ -2795,12 +2815,12 @@ class 0x79D : 0x148
     [0x510, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x79E dialogue_fongoid_past : 0xCF
+class 0x79E DialogueFongoidPast : 0xCF
 {
     icon Dialogue;
 }
 
-class 0x7A3 hangar_chunk : 0xCF
+class 0x7A3 HangarChunk : 0xCF
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x14, float, runtime] Timer 1 = "Counts down to zero.";
@@ -2825,7 +2845,7 @@ class 0x7AB : 0x521
     [0x108, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x7B0 kb_gc_platform_gun_hazard : 0x3ED
+class 0x7B0 KbGcPlatformGunHazard : 0x3ED
 {
     [0x1C0, Volume] = "";
 }
@@ -2849,14 +2869,14 @@ class 0x7BD : 0x47
     [0xD0, component(0x10), runtime] Vector = "A vector it works with.";
 }
 
-class 0x7BE boss_ring_seg_c : 0x47
+class 0x7BE BossRingSegC : 0x47
 {
     [0xBC, ref] = "";
     [0xC0, Pod] = "";
     [0xCC, Moby] = "";
 }
 
-class 0x7BF boss_nefarious : 0x181
+class 0x7BF BossNefarious : 0x181
 {
     [0x958, u32] = "Used by the script function nefarious_laser_create.";
     [0x95C, u32] = "Used by the script function nefarious_laser_create.";
@@ -2875,7 +2895,7 @@ class 0x7BF boss_nefarious : 0x181
     [0xA45, bool] = "Used by the script function nefarious_laser_stop_chase.";
 }
 
-class 0x7C0 boss_ship_in_space : 0x47
+class 0x7C0 BossShipInSpace : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x1A0, float, runtime] Factor = "A scale it moves or sizes something by.";
@@ -2904,7 +2924,7 @@ class 0x7E2 : 0x18E
     [0x110, component(0x10), runtime] Vector = "A vector it works with.";
 }
 
-class 0x7E3 time_portal : 0x47
+class 0x7E3 TimePortal : 0x47
 {
     [0x84, u32] Id = "Used by the script function time_portal_set_id.";
     [0x88, Moby] = "";
@@ -2919,36 +2939,36 @@ class 0x7E5 : 0x148
     [0x100, component(0x10)] Vector = "A vector it works with.";
 }
 
-class 0x7E9 bomb_emitter : 0x47
+class 0x7E9 BombEmitter : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x60, float, runtime] Timer 1 = "Counts down to zero.";
     [0x70, float, runtime] Timer 2 = "Counts down to zero.";
 }
 
-class 0x7EB tj_val_bomb_plate_c : 0x47
+class 0x7EB TjValBombPlateC : 0x47
 {
 }
 
-class 0x7ED ml_tombli_force_field_emitter : 0x47
+class 0x7ED MlTombliForceFieldEmitter : 0x47
 {
 }
 
-class 0x7F3 tj_val_floor_ring_c : 0x47
+class 0x7F3 TjValFloorRingC : 0x47
 {
     [0x5C, float] Gas speed = "Used by the script function vap_set_gas_speed.";
     [0x74, Moby] = "";
     [0x78, Moby] = "";
 }
 
-class 0x7F4 breaking_floor : 0x47
+class 0x7F4 BreakingFloor : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x70, float, runtime] Timer 1 = "Counts down to zero.";
     [0x74, float, runtime] Timer 2 = "Counts down to zero.";
 }
 
-class 0x7F8 timeslowcontroller : 0xCF
+class 0x7F8 TimeSlowController : 0xCF
 {
     [0x18, Volume] Time slow volume = "Time slows inside.";
     [0x1C, u32, runtime] Time slow handle = "";
@@ -2969,7 +2989,7 @@ class 0x7FC : 0x521
     [0xDC, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x800 security_module : 0x47
+class 0x800 SecurityModule : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x540, float, runtime] Timer = "Counts down to zero.";
@@ -2993,39 +3013,39 @@ class 0x802 : 0x148
     [0x130, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x804 orvus_staff_chamber : 0x47
+class 0x804 OrvusStaffChamber : 0x47
 {
 }
 
-class 0x806 orvus_staff_pickup : 0x47
+class 0x806 OrvusStaffPickup : 0x47
 {
     [0xC0, Controller] = "";
     [0xC4, Volume] = "";
 }
 
-class 0x80B tb_gimlick_grindvine_spike_moby : 0x47
+class 0x80B TbGimlickGrindVineSpikeMoby : 0x47
 {
 }
 
-class 0x810 large breakable crate : 0x291
+class 0x810 LargeBreakableCrate : 0x291
 {
 }
 
-class 0x811 pollen_plant : 0x47
+class 0x811 PollenPlant : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x394, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x813 combat modifier / exploding barrel : 0x56A
+class 0x813 CombatModifierExplodingBarrel : 0x56A
 {
 }
 
-class 0x814 red mist tank : 0x47
+class 0x814 RedMistTank : 0x47
 {
 }
 
-class 0x815 death_beam_turret : 0x366
+class 0x815 DeathBeamTurret : 0x366
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x560, component(0x10), runtime] Vector = "A vector it works with.";
@@ -3033,28 +3053,28 @@ class 0x815 death_beam_turret : 0x366
     [0x59C, u32] = "Used by the script functions turret_lock, turret_unlock.";
 }
 
-class 0x816 blueprint : 0xD8
+class 0x816 Blueprint : 0xD8
 {
 }
 
-class 0x818 lagoon_bird : 0x47
+class 0x818 LagoonBird : 0x47
 {
     [0x7C, Path] = "";
     [0x80, Moby] = "";
 }
 
-class 0x81D SpaceAttackController (Valkyrie) : 0x714
+class 0x81D SpaceAttackControllerValkyrie : 0x714
 {
     icon SpaceAttackController;
     [0x5C, bool] Advanced ships = "";
 }
 
-class 0x824 orvus_door : 0x54A
+class 0x824 OrvusDoor : 0x54A
 {
     [0x294, Pod] = "";
 }
 
-class 0x829 zf_gear_hazard : 0x54D
+class 0x829 ZfGearHazard : 0x54D
 {
     [0x160, float] Speed = "Used by the script function gear_hazard_set_speed.";
 }
@@ -3065,23 +3085,23 @@ class 0x830 : 0x47
     [0x374, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x834 lawrence : 0x47
+class 0x834 Lawrence : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x64, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x836 gcc_clankbooth : 0x47
+class 0x836 GccClankbooth : 0x47
 {
     [0xB8, text] Prompt Text = "";
 }
 
-class 0x837 emitter : 0x47
+class 0x837 Emitter : 0x47
 {
     [0x6C, Moby] = "";
 }
 
-class 0x83F grindvine_tree : 0x47
+class 0x83F GrindVineTree : 0x47
 {
 }
 
@@ -3089,11 +3109,11 @@ class 0x842 SpaceFlotsam : 0x556
 {
 }
 
-class 0x845 sr_gc_boss_glass_outer : 0x47
+class 0x845 SrGcBossGlassOuter : 0x47
 {
 }
 
-class 0x84B test_az_monitor : 0x47
+class 0x84B TestAzMonitor : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x7C, float, runtime] Timer = "Counts down to zero.";
@@ -3105,7 +3125,7 @@ class 0x857 : 0x47
     [0x4B8, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x858 crash_fire : 0xCF
+class 0x858 CrashFire : 0xCF
 {
 }
 
@@ -3123,51 +3143,53 @@ class 0x85A : 0x238
     [0x510, float, runtime] Factor = "A scale it moves or sizes something by.";
 }
 
-class 0x85B cluenoledgegrab : 0x11D
+class 0x85B ClueNoLedgeGrab : 0x11D
 {
 }
 
-class 0x85D kb_gc_c_pedestal_a : 0x47
+class 0x85D KbGcCPedestalA : 0x47
 {
 }
 
-class 0x85E lower_tower : 0x56A
+class 0x85E LowerTower : 0x56A
 {
     [0x248, Pod] = "";
 }
 
-class 0x860 clueduncanhoverboothack : 0x11D
+class 0x860 ClueDuncanHoverbootHack : 0x11D
 {
 }
 
-class 0x863 burner platform : 0x47
+class 0x863 BurnerPlatform : 0x47
 {
     [0x70, float] Timing = "";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x7C, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x869 ratchet_rcf_simple : 0xF6
+class 0x869 RatchetRcfSimple : 0xF6
 {
 }
 
-class 0x86B dcs_galacton_tease_galacton : 0x187
+class 0x86B DcsGalactonTeaseGalacton : 0x187
+{
+    [0xD24, float, runtime] = "Reset to 0 by the script function npc_vorselon_set_visible.";
+    [0xD28, bool, runtime] Visible = "Set by the script function npc_vorselon_set_visible.";
+}
+
+class 0x86E SrGcMnemonicChamberLowerArmBroken : 0x47
 {
 }
 
-class 0x86E sr_gc_mnemonic_chamber_lower_arm_broken : 0x47
+class 0x86F NefariousSecurityCard : 0xD8
 {
 }
 
-class 0x86F nefarious_security_card : 0xD8
+class 0x874 CassyNpcTrap : 0x187
 {
 }
 
-class 0x874 cassy_npc_trap : 0x187
-{
-}
-
-class 0x87B nef_trooper_pingpong : 0x47
+class 0x87B NefTrooperPingpong : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x60, component(0x10), runtime] Vector = "A vector it works with.";
@@ -3176,35 +3198,35 @@ class 0x87B nef_trooper_pingpong : 0x47
     [0x7C, Volume] = "";
 }
 
-class 0x882 moon hill / crater : 0x47
+class 0x882 MoonHillCrater : 0x47
 {
     [0x5C, u32] Ramp layout = "Up to 2: four hoverboot ramps around the hill. 3 and more: eight.";
     [0x60, u32, runtime] Spawned ramps = "";
 }
 
-class 0x883 planter : 0x47
+class 0x883 Planter : 0x47
 {
 }
 
-class 0x885 fishnet : 0x54A
+class 0x885 Fishnet : 0x54A
 {
 }
 
-class 0x88A forcefield_doors : 0x548
+class 0x88A ForcefieldDoors : 0x548
 {
 }
 
-class 0x893 security_platform : 0x47
+class 0x893 SecurityPlatform : 0x47
 {
 }
 
-class 0x897 simple idle character : 0x47
+class 0x897 SimpleIdleCharacter : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x6C, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x899 Agorian satellite / champion ship : 0x238
+class 0x899 AgorianSatelliteChampionShip : 0x238
 {
     [0x4E0, Controller] Attack controller = "Sends enemy ships when the satellite spots the player.";
     [0x4E4, Volume] Detection volume = "The ship inside it is spotted.";
@@ -3232,15 +3254,15 @@ class 0x89F : 0x47
     [0x84, float, runtime] Timer = "Counts down to zero.";
 }
 
-class 0x8A2 pa_speaker : 0x47
+class 0x8A2 PaSpeaker : 0x47
 {
 }
 
-class 0x8A3 navclueazimuthbackstab : 0x11D
+class 0x8A3 NavClueAzimuthBackstab : 0x11D
 {
 }
 
-class 0x8A5 bucket_of_win_timepuzzle : 0x47
+class 0x8A5 BucketOfWinTimepuzzle : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x80, float, runtime] Timer = "Counts down to zero.";
@@ -3250,7 +3272,7 @@ class 0x8A8 SpaceBillboard : 0x238
 {
 }
 
-class 0x8A9 infocontroller : 0xCF
+class 0x8A9 InfoController : 0xCF
 {
     icon InfoController;
     [0x18, component(0x98)] Prompt = "The prompt shown near the exhibit.";
@@ -3271,16 +3293,16 @@ class 0x8B6 ClueNoWater : 0x11D
 {
 }
 
-class 0x8B8 controller_nefarious_disguise : 0xCF
+class 0x8B8 ControllerNefariousDisguise : 0xCF
 {
     icon DisguiseController;
 }
 
-class 0x8B9 lightning_pillar : 0x47
+class 0x8B9 LightningPillar : 0x47
 {
 }
 
-class 0x8BE space mission NPC : 0x4C4
+class 0x8BE SpaceMissionNPC : 0x4C4
 {
     [0x1E0, u32] = "Used by the script function space_grab_junk.";
 }
