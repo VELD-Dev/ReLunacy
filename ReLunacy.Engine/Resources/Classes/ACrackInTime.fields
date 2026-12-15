@@ -168,12 +168,12 @@ class 0xD8 PickupSpecialBase : 0xD7
     [0xE4, Volume] Pickup Trigger = "Volume that triggers pickup and camera";
 }
 
-class 0xE5 HeroHeroBase : 0x52E
+class 0xE5 HeroBase : 0x52E
 {
     [0x6C, u32] = "Used by the script function is_hoverboot_thrusting.";
 }
 
-class 0xF6 HeroHeroCharacter : 0xE5
+class 0xF6 HeroCharacter : 0xE5
 {
     [0x11BC, u32] = "Used by the script function ratchet_arm_nefarious_disguise.";
     [0x11FC, bool] = "Used by the script function ratchet_arm_nefarious_disguise.";
