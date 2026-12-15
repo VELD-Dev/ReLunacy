@@ -1544,7 +1544,7 @@
         "GUI_Overlay_Threads": "Threads",
         "GUI_Overlay_TotalEntities": "Entities",
         "GUI_Overlay_VramUsage": "VRAM Usage",
-        "GUI_Live_Follow": "Follow RPCS3",
+        "GUI_Live_Follow": "Hook on RPCS3",
         "GUI_Live_FollowHint": "Draw Mobys as the running game has them.",
         "GUI_Live_Status": "{0} Mobys followed, {1} in game",
         "GUI_Live_Mismatched": "{0} other class",
