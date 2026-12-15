@@ -3073,6 +3073,8 @@ class 0x81D SpaceAttackControllerValkyrie : 0x714
 
 class 0x824 OrvusDoor : 0x54A
 {
+    [0x1C0, Path] Right Eye Laser Path = "";
+    [0x280, Path] Left Eye Laser Path = "";
     [0x294, Pod] = "";
 }
 
