@@ -302,6 +302,11 @@ public sealed class RegionReader
         // Read before the records: it seeks around the file.
         var settings = GameplayGroupReader.ReadMobySettings(prius);
 
+        // The table is grouped by ascending layer: an instance's index in its layer counts from the layer's first.
+        var layerFirst = new Dictionary<ushort, int>();
+        for (int i = 0; i < metadatas.Length; i++)
+            layerFirst.TryAdd(metadatas[i].group, i);
+
         prius.sh.Seek(mobyInstanceSection.offset);
         for (int i = 0; i < mobyInstanceSection.count; i++)
         {
@@ -334,6 +339,9 @@ public sealed class RegionReader
                     References = i < settings.Count ? settings[i].References : [],
                     SharedSettings = i < settings.Count && settings[i].Shared,
                     GameplayIndex = i,
+                    Bangles = legacyInstance.Bangles,
+                    BangleSet = legacyInstance.BangleSet,
+                    LayerIndex = i < metadatas.Length ? i - layerFirst[group] : -1,
                 });
             }
         }

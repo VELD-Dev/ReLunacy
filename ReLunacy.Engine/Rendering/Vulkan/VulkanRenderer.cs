@@ -517,6 +517,10 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
     // Retail Tie placement +0x5C: 1 when the placement matrix mirrors (det < 0), and the engine then
     // writes FRONT_FACE = 0x901 - flag, i.e. CW. Derived from the drawn matrix so editor edits follow.
     private readonly bool[] _instMirrored;
+    // Hidden by its owner without leaving the scene (a Moby bangle switched off), and the instance's place among its
+    // owner's renderables in capture order, which SetOwnerHidden is told about.
+    private readonly bool[] _instMasked;
+    private readonly int[] _instOwnerSlot;
     private readonly float[] _matVertexAlpha;
     private readonly float[] _matAlbedoHasAlpha; // pushed as uMat1.w
     private readonly float[] _matLightDirBx2;    // pushed as uMat2.x
@@ -870,6 +874,20 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
         _instRadius = new float[_instanceCount];
         _instKind = new byte[_instanceCount];
         _instMirrored = new bool[_instanceCount];
+        _instMasked = new bool[_instanceCount];
+        _instOwnerSlot = new int[_instanceCount];
+        var ownerSlotOf = new int[_instanceCount];
+        {
+            var counters = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+            for (int n = 0; n < _instanceCount; n++)
+            {
+                var o = instances[n].owner;
+                if (o is null) continue;
+                counters.TryGetValue(o, out int c);
+                ownerSlotOf[n] = c;
+                counters[o] = c + 1;
+            }
+        }
         _instCube = new byte[_instanceCount];
         _instOwners = new Scene.Entity?[_instanceCount];
         _instDisplayDist = new float[_instanceCount];
@@ -887,6 +905,7 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
                 run.Add(i);
             }
             _instOwners[i] = owner as Scene.Entity;
+            _instOwnerSlot[i] = ownerSlotOf[order[i]];
             _drawIndexCount[i] = idxCount[g];
             _drawFirstIndex[i] = firstIndex[g];
             _drawVertexOffset[i] = baseVertex[g];
@@ -2722,7 +2741,16 @@ void main() { gl_Position = uMvp * (uModel * vec4(inPos, 1.0)); }";
     }
 
     private bool IsOwnerVisible(int i) =>
-        (_instKind[i] & _kindMask) != 0 && _instOwners[i]?.allowRender != false;
+        (_instKind[i] & _kindMask) != 0 && !_instMasked[i] && _instOwners[i]?.allowRender != false;
+
+    /// <summary>Hides some of an owner's instances without rebuilding the scene: <paramref name="hidden"/> is asked
+    /// for each by its index among the owner's renderables, in the order they were captured.</summary>
+    public bool SetOwnerHidden(object owner, Func<int, bool> hidden)
+    {
+        if (!_ownerInstances.TryGetValue(owner, out var owned)) return false;
+        foreach (int i in owned) _instMasked[i] = hidden(_instOwnerSlot[i]);
+        return true;
+    }
 
     private bool Visible(int i)
     {

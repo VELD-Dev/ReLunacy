@@ -21,6 +21,9 @@ public interface IMoby : IAsset
     /// <see cref="Bangles"/> is always variant 0.
     /// </summary>
     uint ShaderVariantCount => 1;
+
+    /// <summary>New engine: the bangles shown by default, bit n = file bangle n (class +0x98). All set when unknown.</summary>
+    ulong DefaultBangles => ulong.MaxValue;
 }
 
 /// <summary>A group of meshes enabled/disabled at runtime for character skins, LOD levels, NPC variations, etc.</summary>
@@ -28,4 +31,6 @@ public interface IBangle
 {
     IReadOnlyList<IMesh> Meshes { get; }
     string? Name { get; }
+    /// <summary>Its index in the class file, which the bangle masks' bits count; -1 when unknown.</summary>
+    int Index => -1;
 }

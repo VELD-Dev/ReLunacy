@@ -28,6 +28,7 @@ public class Moby : IDisposable
     public uint IndicesOffset => MobyObj is OldMoby om ? om.indicesOffset : uint.MinValue;
     public ulong AnimsetID => MobyObj is OldMoby ? uint.MinValue : ((NewMoby)MobyObj).animsetTuid;
     public MobyBangle[] Bangles => MobyObj.bangles;
+    public ulong DefaultBangles => MobyObj is NewMoby nm ? nm.DefaultBangles : ulong.MaxValue;
     public ulong[]? ShaderTUIDs;
     public string Name { get; private set; } = string.Empty;
     public MobySkeleton? Skeleton { get; private set; }

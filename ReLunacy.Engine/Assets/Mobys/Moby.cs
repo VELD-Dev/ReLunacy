@@ -29,6 +29,7 @@ public sealed class Moby : IMoby
     /// the case for 837 of the 1409 retail QForce mobys. <see cref="Bangles"/> is variant 0.
     /// </summary>
     public uint ShaderVariantCount { get; init; } = 1;
+    public ulong DefaultBangles { get; init; } = ulong.MaxValue;
 
     private readonly Lazy<(Vector3 center, float radius)>? _boundingSphere;
 

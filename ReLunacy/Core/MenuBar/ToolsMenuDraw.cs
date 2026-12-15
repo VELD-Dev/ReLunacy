@@ -49,6 +49,23 @@ internal static class ToolsMenuDraw
         view?.GizmoController.ToggleLocal();
     }
 
+    internal static void LiveLink()
+    {
+        var link = Core.Live.LiveLink.Singleton;
+        bool supported = LunaWindow.Instance.Level != null && Core.Live.LiveLink.IsSupported(Core.Project.ProjectSession.Game);
+        if (ImGui.MenuItem(LM.Get("GUI_Live_Follow"), "", link.Attached, supported || link.Attached))
+        {
+            if (link.Attached) link.Detach();
+            else link.Attach();
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(LM.Get("GUI_Live_FollowHint"));
+        if (link.Attached)
+            ImGui.TextDisabled(LM.Get("GUI_Live_Status", link.Following, link.LiveMobys)
+                + (link.Mismatched > 0 ? "  " + LM.Get("GUI_Live_Mismatched", link.Mismatched) : ""));
+        else if (link.Error != null)
+            ImGui.TextColored(new System.Numerics.Vector4(1f, 0.55f, 0.4f, 1f), link.Error);
+    }
+
     internal static void MoonSpace()
     {
         var view = GetView3D();

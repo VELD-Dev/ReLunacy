@@ -50,6 +50,13 @@ public sealed class PlacedInstance<TAsset> : IPlacedInstance<TAsset> where TAsse
     /// <summary>New engine, a Moby's place in the region's Moby table, which is what a reference names it by; -1
     /// when unknown.</summary>
     public int GameplayIndex { get; init; } = -1;
+    /// <summary>New-engine Moby: the bangles the instance allows (its record +0x38); all set otherwise.</summary>
+    public ulong Bangles { get; init; } = ulong.MaxValue;
+    /// <summary>New-engine Moby: its index within its gameplay layer (<see cref="Group"/>), the low half of the handle
+    /// the game gives it; -1 when unknown.</summary>
+    public int LayerIndex { get; init; } = -1;
+    /// <summary>New-engine Moby: the bangle set (shader variant) it draws, its record +0x32.</summary>
+    public byte BangleSet { get; init; }
 
     public PlacedInstance(TAsset asset, Transform3D transform, ulong tuid, ushort group = 0, string name = "", float displayDistance = -1f, float updateDistance = -1f)
     {

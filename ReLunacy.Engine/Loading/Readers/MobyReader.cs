@@ -123,7 +123,7 @@ public sealed class MobyReader
             var meshes = new List<IMesh>();
             for (int j = 0; j < legacyBangle.meshes.Length; j++)
                 meshes.Add(ConvertMobyMesh(legacyBangle.meshes[j], legacyMoby));
-            bangles.Add(new Bangle(meshes, $"Bangle_{i}"));
+            bangles.Add(new Bangle(meshes, $"Bangle_{i}") { Index = i });
         }
 
         var boundingSphere = legacyMoby.BoundingSphere;
@@ -142,6 +142,7 @@ public sealed class MobyReader
             skeleton: ConvertSkeleton(legacyMoby.Skeleton),
             animationSet: animationSet)
         {
+            DefaultBangles = legacyMoby.DefaultBangles,
             Collision = ReadCollision && container != null && !legacyMoby.IsOld ? ReadClassCollision(container, legacyMoby, tuid) : null,
         };
     }

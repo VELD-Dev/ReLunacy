@@ -977,6 +977,8 @@ public class LunaWindow : IDisposable
 if (IsSpaceSector) ToolsMenuDraw.MoonSpace();
             ImGui.Separator();
             ToolsMenuDraw.DeselectObject();
+            ImGui.Separator();
+            ToolsMenuDraw.LiveLink();
             ImGui.EndMenu();
         }
 

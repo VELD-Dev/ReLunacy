@@ -914,6 +914,7 @@ public class View3D : DockedFrame
                         if (!ReferenceEquals(other, SelectedEntity))
                             Core.LunaWindow.Instance.AssetManager?.UpdateEntityTransforms(other);
 
+                Core.Live.LiveLink.Singleton.Update(Core.LunaWindow.Instance.AssetManager);
                 UpdateAnimatedMobys(deltaTime, vkStage);
                 UpdateBoundingSphereOverlay();
 

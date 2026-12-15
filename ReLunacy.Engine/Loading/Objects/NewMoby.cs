@@ -48,6 +48,11 @@ public record struct NewMoby : IMoby
 
     public readonly uint BangleCount => bangleCount1;
 
+    /// <summary>The bangles a new instance shows, bit n = bangle n (+0x98, inside <see cref="Unk11"/>). A Crack in
+    /// Time copies it to the Moby's live mask (+0x118) when it spawns, ANDed with the instance's own
+    /// (Moby alloc 0x644DE8, spawn 0x5264C0); the draw (0x648344) skips bangles whose bit is clear.</summary>
+    public readonly ulong DefaultBangles => Unk11 is { Length: >= 0x14 } ? BinaryPrimitives.ReadUInt64BigEndian(Unk11.AsSpan(0x0C)) : ulong.MaxValue;
+
     public MobyBangle[] bangles { readonly get => newMobyBangles; set => newMobyBangles = value; }
 
     public static NewMoby Read(StreamHelper sh) => FileUtils.ReadStructure<NewMoby>(sh);

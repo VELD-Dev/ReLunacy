@@ -230,6 +230,7 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
                 ImGui.TextDisabled(LM.Get("GUI_Frame_InstanceInspector_MobyClass", $"0x{mobyClass:X}", moby.BaseMoby.Name?.Split('/')[^1] ?? "?"));
                 RenderSettings(moby.Settings, moby.References, mobyClass, moby: true, region: RegionOf(moby));
             }
+            RenderLive(moby);
             RenderUsedBy(moby, "Moby", moby.GameplayIndex);
             RenderScriptUsers(moby, "Moby", moby.GameplayIndex);
 

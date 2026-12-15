@@ -7,6 +7,7 @@ public sealed class Bangle : IBangle
 {
     public IReadOnlyList<IMesh> Meshes { get; init; }
     public string? Name { get; init; }
+    public int Index { get; init; } = -1;
 
     public Bangle(IReadOnlyList<IMesh> meshes, string? name = null)
     {

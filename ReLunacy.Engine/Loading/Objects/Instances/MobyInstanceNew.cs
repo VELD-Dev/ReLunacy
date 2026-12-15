@@ -20,6 +20,11 @@ public record struct MobyInstanceNew : ILunaSerializable, IMobyInstance
     [FileOffset(0x2C)] public float scale;
     [FileOffset(0x30), Reference(0x20)] public byte[] Unk2;
 
+    /// <summary>The bangle set drawn (+0x32; the game's Moby +0x170): a shader variant of the class.</summary>
+    public readonly byte BangleSet => Unk2 is { Length: >= 3 } ? Unk2[2] : (byte)0;
+    /// <summary>The bangles this instance allows (+0x38), ANDed with the class's default; all set in retail levels.</summary>
+    public readonly ulong Bangles => Unk2 is { Length: >= 0x10 } ? System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(Unk2.AsSpan(8)) : ulong.MaxValue;
+
     public Vector3 Position { readonly get => position; set => position = value; }
     public Vector3 Rotation { readonly get => rotation; set => rotation = value; }
     public float Scale { readonly get => scale; set => scale = value; }

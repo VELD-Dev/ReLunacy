@@ -48,6 +48,40 @@ public class EntityMoby : Entity
     /// <summary>The instance's place in the region's Moby table (see PlacedInstance.GameplayIndex).</summary>
     public int GameplayIndex { get; } = -1;
 
+    /// <summary>The bangles the level shows, bit n = file bangle n: the class's default ANDed with the instance's
+    /// own mask, as the game does when it spawns the Moby. All set when unknown.</summary>
+    public ulong Bangles { get; }
+    /// <summary>The bangle set (shader variant) drawn, the instance's record +0x32.</summary>
+    public byte BangleSet { get; }
+    /// <summary>Its index in its gameplay layer (<see cref="Group"/>); -1 when unknown.</summary>
+    public int LayerIndex { get; } = -1;
+
+    /// <summary>Where the running game has this Moby (scale, rotation and position) while the live link follows
+    /// it; render-only, so Transform and a save never see it. Null draws Transform.</summary>
+    public Matrix4x4? LiveWorld { get; set; }
+
+    /// <summary>The running game's bangle mask (Moby +0x118) while the live link follows this Moby; render-only,
+    /// never saved. Null shows <see cref="Bangles"/>.</summary>
+    public ulong? LiveBangles { get; set; }
+    /// <summary>The running game hides this Moby (Moby +0x64 bit 0); render-only.</summary>
+    public bool LiveHidden { get; set; }
+
+    /// <summary>Whether file bangle <paramref name="index"/> is drawn: a bit of the live mask while live, else of
+    /// <see cref="Bangles"/>. Bangles past bit 63, or of unknown index, are always drawn.</summary>
+    public bool IsBangleShown(int index) =>
+        index is < 0 or >= 64 || ((LiveBangles ?? Bangles) >> index & 1) != 0;
+
+    // File bangle index of each renderable, in GetRenderablesForVk order.
+    private readonly List<int> _renderableBangles = [];
+
+    /// <summary>Whether renderable <paramref name="index"/> (GetRenderablesForVk order) is drawn.</summary>
+    public bool IsRenderableShown(int index)
+    {
+        if (LiveHidden) return false;
+        EnsureRenderables();
+        return index < 0 || index >= _renderableBangles.Count || IsBangleShown(_renderableBangles[index]);
+    }
+
     public EntityMoby(IPlacedInstance<IMoby> mobyInstance, AssetManager assetManager)
     {
         BaseMoby = mobyInstance.Asset;
@@ -75,22 +109,46 @@ public class EntityMoby : Entity
             Settings = placed.Settings;
             References = placed.References;
             GameplayIndex = placed.GameplayIndex;
+            Bangles = BaseMoby.DefaultBangles & placed.Bangles;
+            BangleSet = placed.BangleSet;
+            LayerIndex = placed.LayerIndex;
         }
+        else Bangles = BaseMoby.DefaultBangles;
         UpdateDistance = mobyInstance.UpdateDistance;
 
         Name = !string.IsNullOrEmpty(mobyInstance.Name) ? mobyInstance.Name.Split('/')[^1] : $"Moby_{BaseMoby.Id:X}_{mobyInstance.Group}";
 
         assetManager.Mobys.TryGetValue(BaseMoby.Id, out var models);
-        Models = models;
+        Models = BangleSet != 0 && assetManager.GetMobyVariantModels(BaseMoby, BangleSet) is { } variant ? variant : models;
+    }
+
+    public override IEnumerable<(RenderMesh mesh, RenderMaterial material, Matrix4x4 world, Vector4 sphere)> GetRenderablesForVk()
+    {
+        if (LiveWorld is not { } live) return base.GetRenderablesForVk();
+        var local = BoundingSphere;
+        var centre = Vector3.Transform(new Vector3(local.X, local.Y, local.Z), live);
+        float scale = MathF.Max(new Vector3(live.M11, live.M12, live.M13).Length(),
+            MathF.Max(new Vector3(live.M21, live.M22, live.M23).Length(), new Vector3(live.M31, live.M32, live.M33).Length()));
+        var sphere = new Vector4(centre, local.W * scale);
+        return base.GetRenderablesForVk().Select(r => (r.mesh, r.material, live, sphere)).ToList();
     }
 
     protected override void EnsureRenderables()
     {
         if (!IsDirty || Models is null) return;
         cachedRenderables.Clear();
-        foreach (var model in Models)
-            foreach (var mesh in model.Meshes)
+        _renderableBangles.Clear();
+        // Every bangle is captured, hidden ones too, so a live change only flips their visibility
+        // (AssetManager.UpdateEntityBangles).
+        for (int b = 0; b < Models.Length; b++)
+        {
+            int bangle = b < BaseMoby.Bangles.Count ? BaseMoby.Bangles[b].Index : -1;
+            foreach (var mesh in Models[b].Meshes)
+            {
                 cachedRenderables.Add(new Renderable(mesh, Transform));
+                _renderableBangles.Add(bangle);
+            }
+        }
         IsDirty = false;
     }
 

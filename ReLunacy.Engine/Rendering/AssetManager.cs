@@ -1768,13 +1768,29 @@ public sealed class AssetManager : IDisposable
         UpdateCapturedEntityTransform(moved);
     }
 
+    // Per Moby: which of its renderables (GetRenderablesForVk order) the captured scene holds, in capture order.
+    private readonly Dictionary<Entity, List<int>> _capturedRenderables = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Shows and hides a Moby's bangles in the captured scene (<see cref="EntityMoby.IsRenderableShown"/>)
+    /// without rebuilding it. No-op before the scene is captured.</summary>
+    public void UpdateEntityBangles(EntityMoby moby)
+    {
+        if (SceneRenderer == null || !_capturedRenderables.TryGetValue(moby, out var captured)) return;
+        SceneRenderer.SetOwnerHidden(moby, k => k < captured.Count && !moby.IsRenderableShown(captured[k]));
+    }
+
     private void UpdateCapturedEntityTransform(Entity moved)
     {
         if (SceneRenderer == null) return;
         _vkTransformScratch.Clear();
-        foreach (var (_, _, world, _) in moved.GetRenderablesForVk())
+        // The renderables carry the sphere drawn, which a Moby the live link follows moves with it.
+        var sphere = moved.WorldBoundingSphere;
+        foreach (var (_, _, world, renderableSphere) in moved.GetRenderablesForVk())
+        {
             _vkTransformScratch.Add(world);
-        SceneRenderer.UpdateEntityTransforms(moved, _vkTransformScratch, moved.WorldBoundingSphere);
+            sphere = renderableSphere;
+        }
+        SceneRenderer.UpdateEntityTransforms(moved, _vkTransformScratch, sphere);
     }
 
     /// <summary>Assembles the whole level's scene from the geometry registry (VulkanSceneCapture) and
@@ -1799,11 +1815,14 @@ public sealed class AssetManager : IDisposable
         // in the level at once can never run out (see VulkanRenderer.TrySetAnimatedInstance) - sized
         // to what the level actually contains rather than a guessed constant.
         var skinnedOwners = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        _capturedRenderables.Clear();
 
         foreach (var entity in EntityManager.Singleton.AllRenderableEntities())
         {
+            int renderable = -1;
             foreach (var (mesh, material, world, sphere) in entity.GetRenderablesForVk())
             {
+                renderable++;
                 if (!VulkanSceneCapture.TryGet(mesh, out int gi))
                     continue;
                 if (!geoRemap.TryGetValue(gi, out int geoSlot))
@@ -1827,6 +1846,12 @@ public sealed class AssetManager : IDisposable
                     _ => -1f,
                 };
                 instances.Add((geoSlot, matSlot, world, sphere, entity, displayDistance, (uint)entity.ID));
+                if (entity is EntityMoby)
+                {
+                    if (!_capturedRenderables.TryGetValue(entity, out var captured))
+                        _capturedRenderables[entity] = captured = [];
+                    captured.Add(renderable);
+                }
 
                 if (entity is EntityMoby em && em.BaseMoby.Skeleton is { } skel)
                 {
@@ -1862,6 +1887,8 @@ public sealed class AssetManager : IDisposable
             if (scene is not { } s) return false;
             double built = timer.Elapsed.TotalSeconds;
             SceneRenderer = new VulkanRenderer(gd, s.verts, s.idx, s.materials, s.instances, true, _oldLightingEnvironment, s.envCube, viewWidth, viewHeight, _oldEngineMobys, EnvironmentCubeResources, _standardShaders, s.maxSkeletonBones, s.maxConcurrentAnimated, _waterMasks);
+            foreach (var owner in _capturedRenderables.Keys)
+                if (owner is EntityMoby moby) UpdateEntityBangles(moby);
             Console.WriteLine(
                 $"[Scene][Timing] retained scene captured in {timer.Elapsed.TotalSeconds:0.00}s " +
                 $"(gather {built:0.00}s, GPU renderer {timer.Elapsed.TotalSeconds - built:0.00}s): " +
