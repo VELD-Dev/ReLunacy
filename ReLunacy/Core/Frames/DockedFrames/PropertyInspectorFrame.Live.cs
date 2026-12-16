@@ -190,17 +190,34 @@ public partial class PropertyInspectorFrame
         }
         long value = Value(b, offset, size);
         ImGui.BeginTooltip();
-        for (int bit = 0; bit < size * 8; bit++)
+        ImGui.TextUnformatted(Binary(value, size * 8));
+        // A flags enum's named bits under it, the set ones lit.
+        if (list != null)
         {
-            bool set = (value >> bit & 1) != 0;
-            string? name = list?.Entries.FirstOrDefault(e => e.Value == 1L << bit).Name;
-            if (!set && name == null) continue;
-            string line = $"{(set ? "1" : "0")}  bit {bit,2}" + (name != null ? $"  {name}" : "");
-            if (set) ImGui.TextUnformatted(line);
-            else ImGui.TextDisabled(line);
+            ImGui.Separator();
+            for (int bit = 0; bit < size * 8; bit++)
+            {
+                if (list.Entries.FirstOrDefault(e => e.Value == 1L << bit).Name is not { } name) continue;
+                string line = $"bit {bit,2}  {name}";
+                if ((value >> bit & 1) != 0) ImGui.TextUnformatted(line);
+                else ImGui.TextDisabled(line);
+            }
         }
-        if (value == 0 && list == null) ImGui.TextDisabled("0");
         ImGui.EndTooltip();
+    }
+
+    /// <summary>0b0000_0000_0000_0000, most significant bit first, a line per 16 bits.</summary>
+    private static string Binary(long value, int bits)
+    {
+        var text = new System.Text.StringBuilder("0b");
+        for (int bit = bits - 1; bit >= 0; bit--)
+        {
+            text.Append((value >> bit & 1) != 0 ? '1' : '0');
+            if (bit == 0) break;
+            if (bit % 16 == 0) text.Append("_\n  ");
+            else if (bit % 4 == 0) text.Append('_');
+        }
+        return text.ToString();
     }
 
     private static long Value(byte[] b, int offset, int size) => size switch
