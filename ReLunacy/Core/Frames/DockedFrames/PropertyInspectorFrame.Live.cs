@@ -119,6 +119,8 @@ public partial class PropertyInspectorFrame
             ImGui.PopID();
         }
         ImGui.EndTable();
+        // The field editor is drawn by the file's settings; a Moby without them (spawned by the game) draws it here.
+        if (moby.Settings.Length < 4 && game is { } id) RenderFieldEditors(id, live.Class, ClassFields.Chain(id, live.Class));
     }
 
     private static bool _liveUndocumented, _liveChangingOnly, _liveDiffersOnly;
