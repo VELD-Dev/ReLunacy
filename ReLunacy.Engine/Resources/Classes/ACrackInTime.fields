@@ -481,6 +481,7 @@ class 0x182 EnemyBurrowerBeetle : 0x181
 
 class 0x185 RotaterBase : 0x47
 {
+    [0x9A0, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
 }
 
 class 0x187 NPCBase : 0x160
@@ -495,7 +496,7 @@ class 0x187 NPCBase : 0x160
     [0x9A5, u8, runtime] Prompt enabled = "";
     [0x9A6, u8, runtime] Prompt showing = "";
     [0x9A7, u8, runtime] Prompt button state = "";
-    [0x9B0, u32, runtime] Unk Ptr? = "322 on every NPCs ?";
+    [0x9B0, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0xA00, float, runtime] Position X = "Seems to be updated every frame";
     [0xA04, float, runtime] Position Y = "Seems to be updated every frame";
     [0xA08, float, runtime] Position Z = "Seems to be update every frame";
@@ -583,6 +584,7 @@ class 0x19A SwampFlyerWasp : 0x181
 
 class 0x19F MonitorBase : 0x47
 {
+    [0x920, component(0x2D0), runtime] Mover = "Moves it (class 0x199, a CharacterMover like the ground mover).";
 }
 
 class 0x1FD : 0x15C
@@ -1633,6 +1635,7 @@ class 0x4C2 SpacePlanet : 0x11D
     [0xF2, bool] Flag A = "Ticked everywhere. The game does not seem to read it.";
     [0xF3, bool] Not a planet = "Ticked on Vorselon's ship and the arena. The game does not seem to read it.";
     [0xF4, u32, runtime] Barrier state = "";
+    [0x920, component(0x2D0), runtime] Mover = "Moves it (class 0x199, a CharacterMover like the ground mover).";
 }
 
 class 0x4C4 SpaceNPC : 0x47
@@ -1656,6 +1659,7 @@ class 0x4C4 SpaceNPC : 0x47
 
 class 0x4C7 Azimuth : 0x141
 {
+    [0x1150, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0x142C, float] Chase distance = "Used by the script function azimuth_set_chase_distance.";
     [0x1430, u32] Chase distance = "Used by the script function azimuth_set_chase_distance.";
     [0x1474, u32] = "Used by the script function azimuth_throw_flare.";
@@ -1720,6 +1724,7 @@ class 0x4E0 : 0x522
 
 class 0x4E1 AgorianWarrior : 0x181
 {
+    [0x930, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0xCF4, float] Rush dists = "Used by the script function agorian_set_rush_dists.";
     [0xCF8, float] Rush dists = "Used by the script function agorian_set_rush_dists.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
@@ -1840,6 +1845,7 @@ class 0x54D PlatformRotating : 0x201
 class 0x54E BatteryBot : 0x181
 {
     [0x940, ref] = "";
+    [0x960, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0xC80, Area] Area of flee paths = "";
     [0xC84, Volume] No-lock volume = "A no-lock volume.";
 }
@@ -2090,6 +2096,7 @@ class 0x591 GenericPrompt : 0x47
     [0xF7, u8, runtime] Prompt button state = "";
     [0x148, u32] = "0 229 / 231 on two Great Clock prompts.";
     [0x15C, bool] = "";
+    [0x930, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
 }
 
 class 0x598 LvAntSwarmSpawner : 0x47
@@ -2163,6 +2170,7 @@ class 0x5B7 WebtacleWall : 0x54A
 
 class 0x5BE Hydra : 0x181
 {
+    [0x980, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0xC40, u32] = "Used by the script function hydra_tank_kill.";
     [0xDB0, u32] = "Used by the script function hydra_tank_kill.";
     [0xE48, u32] = "Used by the script function hydra_tank_kill.";
@@ -2219,6 +2227,7 @@ class 0x5D3 Zoni : 0x181
 class 0x5D6 PanelHydroid : 0x47
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
+    [0x80, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0x6DC, float, runtime] Timer 1 = "Counts down to zero.";
     [0x6E0, float, runtime] Timer 2 = "Counts down to zero.";
 }
@@ -2235,6 +2244,7 @@ class 0x5DA GrindVineSeed : 0x47
 
 class 0x5DC ClueGrindVinePatch : 0x11D
 {
+    [0x60, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
 }
 
 class 0x5E0 Fongoid : 0x187
@@ -2516,6 +2526,7 @@ class 0x645 ConfirmPrompt : 0x47
 class 0x646 Qwark : 0x141
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
+    [0x1150, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0x1460, float, runtime] Timer 1 = "Counts down to zero.";
     [0x1468, float, runtime] Timer 2 = "Counts down to zero.";
     [0x146C, float] Roam radius = "Used by the script function qwark_set_roam_radius.";
@@ -2784,6 +2795,7 @@ class 0x6AF GasRoomPad : 0x2B6
     [0x118, u32] = "Used by the script function multipad_set.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x124, float, runtime] Timer = "Counts down to zero.";
+    [0xD80, component(0x2D0), runtime] Mover = "Moves it (class 0x199, a CharacterMover like the ground mover).";
 }
 
 class 0x6B2 Terachnoid : 0x187
@@ -2834,10 +2846,12 @@ class 0x6C7 SubconMiniQwark : 0x181
 class 0x6CA ClueAllyJumpSpot : 0x11D
 {
     [0x14, Volume] = "";
+    [0x920, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
 }
 
 class 0x6CD NefariousLargeTrooper : 0x181
 {
+    [0x920, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0xBF4, Volume] = "";
     [0xBF8, Area] = "";
     [0xC0C, u32] = "Used by the script function nef_trooper_spawn_swarmers.";
@@ -2893,6 +2907,7 @@ class 0x6DC ZolarBridgeChunks : 0x47
 
 class 0x6E0 NefariousDropship : 0x181
 {
+    [0xF40, component(0x2D0), runtime] Mover = "Moves it (class 0x199, a CharacterMover like the ground mover).";
     [0x1218, ref list] Actions = "Its flight and drop steps.";
     [0x121C, u32, runtime] Action count = "";
     [0x1220, u32, runtime] Action list = "";
@@ -2906,7 +2921,7 @@ class 0x6E3 SpaceAsteroidField : 0xCF
 
 class 0x6E7 Sigmund : 0x187
 {
-    [0xD30, u32] = "";
+    [0xD30, component(0x2D0), runtime] Mover = "Moves it (class 0x199, a CharacterMover like the ground mover).";
     [0x1000, float] = "Used by the script function sigmund_harrass.";
     [0x1004, float] = "Used by the script function sigmund_harrass.";
     [0x1008, float] = "Used by the script function sigmund_harrass.";
@@ -2919,6 +2934,7 @@ class 0x6E7 Sigmund : 0x187
 
 class 0x6E8 HbsBoss : 0x181
 {
+    [0x920, component(0x2D0), runtime] Mover = "Moves it (class 0x199, a CharacterMover like the ground mover).";
     [0xBF0, Volume] = "";
     [0xBF4, Pod] = "";
     [0xBF8, Pod] = "";
@@ -2928,6 +2944,7 @@ class 0x6ED GalactonFirst : 0x181
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x920, component(0x10), runtime] Vector = "A vector it works with.";
+    [0xA50, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0xD38, Area] = "";
     [0xD5C, float, runtime] Timer 1 = "Counts down to zero.";
     [0xD64, float, runtime] Timer 2 = "Counts down to zero.";
@@ -3094,6 +3111,7 @@ class 0x747 : 0x47
 
 class 0x749 BossTrooper : 0x181
 {
+    [0x920, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0xBE8, Clue] = "";
     [0xBF0, ref] = "";
 }
@@ -3204,6 +3222,7 @@ class 0x774 ClueHbsBounce : 0x11D
 
 class 0x775 HsbAmbient : 0x181
 {
+    [0x920, component(0x2C0), runtime] Ground mover = "Moves it on the ground (class 0x142, EnemyMoverGround).";
     [0xBE0, Scent] = "";
     [0xBE4, Path] = "";
 }
@@ -3211,6 +3230,7 @@ class 0x775 HsbAmbient : 0x181
 class 0x77B BossAzimuth : 0x181
 {
     [0x9A0, Volume] = "";
+    [0xAB0, component(0x2D0), runtime] Mover = "Moves it (class 0x199, a CharacterMover like the ground mover).";
 }
 
 class 0x788 BossCassy : 0x181
@@ -3877,4 +3897,23 @@ class 0x62A : 0x47
     [0x144, float, runtime] Last hit direction Y = "";
     [0x148, float, runtime] Last hit direction Z = "";
     [0x150, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
+}
+
+class 0x142 EnemyMoverGround : 0x13F
+{
+    [0x50, float, runtime] Ground point X = "Probed under it every frame.";
+    [0x54, float, runtime] Ground point Y = "";
+    [0x58, float, runtime] Ground point Z = "";
+    [0x8C, Moby, runtime] Standing on = "The Moby it stands on.";
+    [0x120, float, runtime] Frame start X = "Its Moby's position when the frame began.";
+    [0x124, float, runtime] Frame start Y = "";
+    [0x128, float, runtime] Frame start Z = "";
+    [0x130, float, runtime] Wanted X = "Where gravity and pushes want it this frame.";
+    [0x134, float, runtime] Wanted Y = "";
+    [0x138, float, runtime] Wanted Z = "";
+    [0x250, float, runtime] Ground time = "Seconds on the ground, negative in the air.";
+    [0x270, float, runtime] Fall speed = "";
+    [0x274, float, runtime] Gravity = "";
+    [0x278, float, runtime] Max fall speed = "";
+    [0x2B4, u32, runtime] Mover flags = "1 collision push, 0x10 rides the Moby it stands on.";
 }
