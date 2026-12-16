@@ -3,10 +3,36 @@ using ReLunacy.Engine.Assets.Interfaces;
 
 namespace ReLunacy.Engine.Assets.Animations;
 
+/// <summary>A partial clip (F000 flag 0x02) played over the main clip, as the game's partial layers do. It replaces the
+/// bones its blend mask marks, mixed by <see cref="Weight"/> times the bone's mask byte / 255. A Crack in Time,
+/// static analysis and the running game 2026-12-16: 0x56BC98 starts a partial sequence in a layer of its own (one per
+/// group, player +0x50); 0x572A30 fades the layer's weight (track +0x48) in or out over track +0x4C seconds. The clips
+/// hold absolute local poses for the masked bones (they sit 3-15 degrees from the idle pose, 30-60 from identity),
+/// not deltas.</summary>
+public sealed class AnimationLayer
+{
+    public required AnimationClip Clip { get; set; }
+    public float Time { get; set; }
+    public float Weight { get; set; } = 1f;
+    public bool Loop { get; set; } = true;
+
+    public void SeekToFrame(float frame)
+    {
+        if (Clip.FrameRate <= 0f || Clip.NumFrames <= 0) { Time = 0f; return; }
+        frame %= Clip.NumFrames;
+        if (frame < 0f) frame += Clip.NumFrames;
+        Time = frame / Clip.FrameRate;
+    }
+
+    public int CurrentFrame => Clip.FrameRate <= 0f || Clip.NumFrames <= 0
+        ? 0
+        : Math.Clamp((int)MathF.Floor(Time * Clip.FrameRate + 1e-4f), 0, Clip.NumFrames - 1);
+}
+
 /// <summary>
 /// Engine-independent skeletal animation sampler. Storage-specific frame layout and track decoding
-/// are hidden behind AnimationClip. Additive composition and root-transform application remain
-/// deliberately unapplied until their native composition rules are confirmed.
+/// are hidden behind AnimationClip. Partial clips are mixed in over the main clip through
+/// <see cref="Layers"/>; root-transform application remains deliberately unapplied.
 /// </summary>
 public sealed class AnimationPlayer
 {
@@ -20,10 +46,12 @@ public sealed class AnimationPlayer
     public Matrix4x4[]? LastAnimatedWorld { get; private set; }
     public AnimationRootTransform? LastRootTransform { get; private set; }
 
-    public bool CanSamplePose => Clip is { Additive: false };
-    public string? UnsupportedReason => Clip is { Additive: true }
-        ? "Partial/additive composition is still under native reverse; the clip is not treated as an absolute pose."
-        : null;
+    /// <summary>Partial clips mixed over <see cref="Clip"/>, in order.</summary>
+    public List<AnimationLayer> Layers { get; } = [];
+
+    /// <summary>A partial clip on its own poses its unmasked bones at the skeleton's reference pose.</summary>
+    public bool CanSamplePose => Clip != null;
+    public string? UnsupportedReason => null;
 
     public int CurrentFrame => Clip is null || Clip.FrameRate <= 0f || Clip.NumFrames <= 0
         ? 0
@@ -51,6 +79,7 @@ public sealed class AnimationPlayer
     {
         IsPlaying = false;
         Time = 0f;
+        Layers.Clear();
         LastAnimatedWorld = null;
         LastRootTransform = null;
     }
@@ -78,6 +107,14 @@ public sealed class AnimationPlayer
         if (duration <= 0f) { IsPlaying = false; return; }
 
         Time += deltaSeconds * Speed;
+        foreach (var layer in Layers)
+        {
+            float length = layer.Clip.DurationSeconds;
+            if (length <= 0f) continue;
+            layer.Time += deltaSeconds * Speed;
+            layer.Time = layer.Loop ? ((layer.Time % length) + length) % length
+                : Math.Clamp(layer.Time, 0f, Math.Max(0f, (layer.Clip.NumFrames - 1) / layer.Clip.FrameRate));
+        }
         if (Loop)
         {
             Time %= duration;
@@ -179,6 +216,33 @@ public sealed class AnimationPlayer
         return pose;
     }
 
+    /// <summary>One clip's local bone transforms at a time, between its two nearest frames.</summary>
+    private static void SampleLocal(AnimationClip clip, float time, bool loop, ISkeleton skeleton,
+        Vector3[] translation, Vector3[] scale, Quaternion[] rotation)
+    {
+        int boneCount = skeleton.Bones.Count;
+        var control = clip.GetControl(boneCount);
+        float frameTime = time * clip.FrameRate;
+        int frameA = Math.Clamp((int)MathF.Floor(frameTime), 0, clip.NumFrames - 1);
+        float fraction = clip.NumFrames > 1 ? frameTime - MathF.Floor(frameTime) : 0f;
+
+        // Both audited engines store/use an authored endpoint for looping interpolation. Do not
+        // synthesize the seam by replacing current+1 with logical frame zero.
+        int frameB = frameA + 1;
+        if (frameB >= clip.NumFrames && !clip.Looping)
+            frameB = loop ? 0 : clip.NumFrames - 1;
+
+        var a = DecodeFramePose(clip, skeleton, frameA, control);
+        var b = frameA == frameB ? a : DecodeFramePose(clip, skeleton, frameB, control);
+        for (int bone = 0; bone < boneCount; bone++)
+        {
+            translation[bone] = Vector3.Lerp(a.Translation[bone], b.Translation[bone], fraction);
+            scale[bone] = Vector3.Lerp(a.Scale[bone], b.Scale[bone], fraction);
+            rotation[bone] = Quaternion.Slerp(a.Rotation[bone], b.Rotation[bone], fraction);
+            ValidateLocalTransform(clip.Name, bone, translation[bone], scale[bone], rotation[bone]);
+        }
+    }
+
     public Matrix4x4[] SamplePose(ISkeleton skeleton)
     {
         int boneCount = skeleton.Bones.Count;
@@ -192,29 +256,32 @@ public sealed class AnimationPlayer
             return skin;
         }
 
-        var control = Clip.GetControl(boneCount);
-        float frameTime = Time * Clip.FrameRate;
-        int frameA = Math.Clamp((int)MathF.Floor(frameTime), 0, Clip.NumFrames - 1);
-        float fraction = Clip.NumFrames > 1 ? frameTime - MathF.Floor(frameTime) : 0f;
-
-        // Both audited engines store/use an authored endpoint for looping interpolation. Do not
-        // synthesize the seam by replacing current+1 with logical frame zero.
-        int frameB = frameA + 1;
-        if (frameB >= Clip.NumFrames && !Clip.Looping)
-            frameB = Loop ? 0 : Clip.NumFrames - 1;
-
-        var a = DecodeFramePose(Clip, skeleton, frameA, control);
-        var b = frameA == frameB ? a : DecodeFramePose(Clip, skeleton, frameB, control);
-
         var localTranslation = new Vector3[boneCount];
         var localScale = new Vector3[boneCount];
         var localRotation = new Quaternion[boneCount];
-        for (int bone = 0; bone < boneCount; bone++)
+        SampleLocal(Clip, Time, Loop, skeleton, localTranslation, localScale, localRotation);
+
+        if (Layers.Count > 0)
         {
-            localTranslation[bone] = Vector3.Lerp(a.Translation[bone], b.Translation[bone], fraction);
-            localScale[bone] = Vector3.Lerp(a.Scale[bone], b.Scale[bone], fraction);
-            localRotation[bone] = Quaternion.Slerp(a.Rotation[bone], b.Rotation[bone], fraction);
-            ValidateLocalTransform(Clip.Name, bone, localTranslation[bone], localScale[bone], localRotation[bone]);
+            var layerTranslation = new Vector3[boneCount];
+            var layerScale = new Vector3[boneCount];
+            var layerRotation = new Quaternion[boneCount];
+            foreach (var layer in Layers)
+            {
+                if (layer.Weight <= 0f || layer.Clip.FrameRate <= 0f || layer.Clip.NumFrames <= 0) continue;
+                byte[] mask = layer.Clip.GetControl(boneCount).BoneBlendValues;
+                if (mask.Length != boneCount) continue;
+                SampleLocal(layer.Clip, layer.Time, layer.Loop, skeleton, layerTranslation, layerScale, layerRotation);
+                float weight = Math.Clamp(layer.Weight, 0f, 1f);
+                for (int bone = 0; bone < boneCount; bone++)
+                {
+                    if (mask[bone] == 0) continue;
+                    float t = weight * mask[bone] / 255f;
+                    localTranslation[bone] = Vector3.Lerp(localTranslation[bone], layerTranslation[bone], t);
+                    localScale[bone] = Vector3.Lerp(localScale[bone], layerScale[bone], t);
+                    localRotation[bone] = Quaternion.Slerp(localRotation[bone], layerRotation[bone], t);
+                }
+            }
         }
 
         var worldRT = new Matrix4x4[boneCount];
@@ -273,7 +340,7 @@ public sealed class AnimationPlayer
         }
 
         LastAnimatedWorld = world;
-        LastRootTransform = Clip.TryReadRootTransform(frameA, out var root) ? root : null;
+        LastRootTransform = Clip.TryReadRootTransform(CurrentFrame, out var root) ? root : null;
         return skin;
     }
 

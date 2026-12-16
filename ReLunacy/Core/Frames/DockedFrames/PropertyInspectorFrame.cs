@@ -543,6 +543,58 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
             Core.Live.MobyAnimations.TakenByUser(moby);
             player.Loop = loop;
         }
+
+        RenderPartialLayers(moby, player, clips);
+    }
+
+    /// <summary>Partial clips mixed over the main clip: each replaces the bones its mask marks, by its weight.</summary>
+    private static void RenderPartialLayers(EntityMoby moby, AnimationPlayer player, IReadOnlyList<AnimationClip> clips)
+    {
+        bool anyPartial = false;
+        foreach (var clip in clips) anyPartial |= clip.Additive;
+        if (!anyPartial && player.Layers.Count == 0) return;
+
+        ImGui.SeparatorText(LM.Get("GUI_Frame_InstanceInspector_Animation_Partials"));
+        AnimationLayer? removed = null;
+        for (int i = 0; i < player.Layers.Count; i++)
+        {
+            var layer = player.Layers[i];
+            ImGui.PushID($"partial_{i}");
+            if (ImGui.SmallButton("x")) removed = layer;
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_Frame_InstanceInspector_Animation_RemovePartial"));
+            ImGui.SameLine();
+            float weight = layer.Weight;
+            ImGui.SetNextItemWidth(90f);
+            if (ImGui.SliderFloat("##weight", ref weight, 0f, 1f, "%.2f"))
+            {
+                Core.Live.MobyAnimations.TakenByUser(moby);
+                layer.Weight = weight;
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_Frame_InstanceInspector_Animation_PartialWeight"));
+            ImGui.SameLine();
+            ImGui.TextUnformatted(layer.Clip.Name);
+            ImGui.PopID();
+        }
+        if (removed != null)
+        {
+            Core.Live.MobyAnimations.TakenByUser(moby);
+            player.Layers.Remove(removed);
+        }
+
+        ImGui.SetNextItemWidth(-1f);
+        if (ImGui.BeginCombo("##anim_partial_add", LM.Get("GUI_Frame_InstanceInspector_Animation_AddPartial")))
+        {
+            for (int i = 0; i < clips.Count; i++)
+            {
+                if (!clips[i].Additive) continue;
+                if (ImGui.Selectable($"{clips[i].Name}##partial_add_{i}"))
+                {
+                    Core.Live.MobyAnimations.TakenByUser(moby);
+                    player.Layers.Add(new AnimationLayer { Clip = clips[i], Loop = clips[i].Looping || player.Loop });
+                }
+            }
+            ImGui.EndCombo();
+        }
     }
 
     private static void OpenMobyInAssetViewer(ulong mobyId)

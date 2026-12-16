@@ -25,7 +25,14 @@ public readonly record struct LiveMoby(int Index, uint Handle, uint Address, uin
 /// <param name="LocalIndex">The clip's index in its animset (F000 +0x00).</param>
 /// <param name="Frames">The clip's frame count (F000 +0x06).</param>
 /// <param name="Frame">The current frame, fractional.</param>
-public readonly record struct LiveAnimation(string Name, int LocalIndex, int Frames, float Frame);
+/// <param name="Partials">Partial clips played over it, one per partial group, each with its weight (0-1).</param>
+public readonly record struct LiveAnimation(string Name, int LocalIndex, int Frames, float Frame,
+    IReadOnlyList<LivePartial> Partials);
+
+/// <summary>A partial clip a live Moby plays in one of its partial layers.</summary>
+/// <param name="Group">The partial group (index in the player's group table).</param>
+/// <param name="Weight">The layer's fade weight, 0 to 1 (track +0x48).</param>
+public readonly record struct LivePartial(int Group, string Name, int LocalIndex, int Frames, float Frame, float Weight);
 
 /// <summary>What one poll read.</summary>
 public sealed class LiveSnapshot
@@ -179,7 +186,8 @@ public sealed class LiveSession : IDisposable
     /// Moby +0x94 is its animation player; 0x56FB54 finds the main track's slot (player +0x2E8 → +0x98 → +0xAC →
     /// +0x44 → +0xA0, 0x2FFFF for none) and its node (*(player + slot * 8 + 0x1D0) + 0x98); 0x56AB14 puts the
     /// sequence at node +0x00; the sequence's F000 record is at +0x40 (0x56C354 tests its flags there). Node +0x2B8
-    /// is the current frame.</summary>
+    /// is the current frame. Partial layers (0x56BC98): player +0x50 holds one track slot per group (32, 0x2FFFF for
+    /// none); that track's node is at +0x98 like the main one, and its fade weight at +0x48 (0x572A30).</summary>
     private LiveAnimation? Animation(Rpcs3Memory mem, uint moby)
     {
         var word = new byte[4];
@@ -191,7 +199,35 @@ public sealed class LiveSession : IDisposable
         uint slot = U(U(U(U(main + 0x98) + 0xAC) + 0x44) + 0xA0);
         if (slot == 0x2FFFF) return null;
         uint node = U(U(player + (slot & 0xFFFF) * 8 + 0x1D0) + 0x98);
-        uint record = U(U(node) + 0x40);
+        if (Clip(mem, node) is not { } clip) return null;
+
+        var partials = new List<LivePartial>();
+        if (mem.TryRead(player + 0x50, PartialGroups * 4) is { } groups)
+        {
+            for (int group = 0; group < PartialGroups; group++)
+            {
+                uint groupSlot = BinaryPrimitives.ReadUInt32BigEndian(groups.AsSpan(group * 4));
+                if (groupSlot == 0x2FFFF) continue;
+                uint track = U(player + (groupSlot & 0xFFFF) * 8 + 0x1D0);
+                if (track == 0 || Clip(mem, U(track + 0x98)) is not { } partial) continue;
+                float weight = mem.TryRead(track + 0x48, word) ? BinaryPrimitives.ReadSingleBigEndian(word) : 0f;
+                partials.Add(new LivePartial(group, partial.Name, partial.Index, partial.Frames, partial.Frame,
+                    float.IsFinite(weight) ? Math.Clamp(weight, 0f, 1f) : 0f));
+            }
+        }
+        return new LiveAnimation(clip.Name, clip.Index, clip.Frames, clip.Frame, partials);
+    }
+
+    private const int PartialGroups = 32;
+
+    /// <summary>The clip on an animation node (sequence at +0x00, its F000 record at +0x40) and its frame (+0x2B8).</summary>
+    private (string Name, int Index, int Frames, float Frame)? Clip(Rpcs3Memory mem, uint node)
+    {
+        var word = new byte[4];
+        if (node == 0 || !mem.TryRead(node, word)) return null;
+        uint sequence = BinaryPrimitives.ReadUInt32BigEndian(word);
+        if (sequence == 0 || !mem.TryRead(sequence + 0x40, word)) return null;
+        uint record = BinaryPrimitives.ReadUInt32BigEndian(word);
         if (record == 0) return null;
 
         if (!_clips.TryGetValue(record, out var clip))
@@ -209,7 +245,7 @@ public sealed class LiveSession : IDisposable
         }
         if (!mem.TryRead(node + 0x2B8, word)) return null;
         float frame = BinaryPrimitives.ReadSingleBigEndian(word);
-        return new LiveAnimation(clip.Name, clip.Index, clip.Frames, float.IsFinite(frame) ? frame : 0f);
+        return (clip.Name, clip.Index, clip.Frames, float.IsFinite(frame) ? frame : 0f);
     }
 
     /// <summary>LayerTable_LookupHandle (0x61BA50) for every index of one layer and kind: the layer's id by its slot,

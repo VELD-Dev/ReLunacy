@@ -68,11 +68,11 @@ public static class MobyAnimations
     }
 
     /// <summary>The pose of a default or live clip at its current whole frame, from the cache; null for clips the
-    /// inspector plays (those are sampled between frames).</summary>
+    /// inspector plays (those are sampled between frames) and for poses with partial layers.</summary>
     public static Matrix4x4[]? CachedPose(EntityMoby moby, ISkeleton skeleton)
     {
         if (!Defaults.Contains(moby) && !Live.Contains(moby)) return null;
-        if (moby.AnimationPlayer.Clip is not { } clip) return null;
+        if (moby.AnimationPlayer.Clip is not { } clip || moby.AnimationPlayer.Layers.Count > 0) return null;
         var key = (clip, skeleton, moby.AnimationPlayer.CurrentFrame);
         if (Poses.TryGetValue(key, out var pose)) return pose;
         if (Poses.Count >= MaxPoses) Poses.Clear();
@@ -86,7 +86,7 @@ public static class MobyAnimations
     /// <summary>The live Moby's animation, from the latest poll; null keeps what plays.</summary>
     public static void ApplyLive(EntityMoby moby, LiveAnimation? animation)
     {
-        if (animation is not { } live || Match(moby, live) is not { } clip) return;
+        if (animation is not { } live || Match(moby, live.Name, live.LocalIndex, live.Frames) is not { } clip) return;
         var player = moby.AnimationPlayer;
         Defaults.Remove(moby);
         User.Remove(moby);
@@ -113,7 +113,27 @@ public static class MobyAnimations
         // The game holds a clip still when it does not update the Moby (far away, paused).
         if (held) player.Pause();
         else if (!player.IsPlaying && (clip.Looping || live.Frame < clip.NumFrames - 1)) player.Play();
+        SyncPartials(moby, player, live.Partials, held);
         if (!Playing.Contains(moby)) Playing.Add(moby);
+    }
+
+    /// <summary>The player's layers become the game's partial layers: same clips, weights and frames.</summary>
+    private static void SyncPartials(EntityMoby moby, AnimationPlayer player, IReadOnlyList<LivePartial> partials, bool held)
+    {
+        var kept = new List<AnimationLayer>(partials.Count);
+        foreach (var partial in partials)
+        {
+            if (Match(moby, partial.Name, partial.LocalIndex, partial.Frames) is not { } clip) continue;
+            var layer = player.Layers.FirstOrDefault(l => ReferenceEquals(l.Clip, clip) && !kept.Contains(l))
+                ?? new AnimationLayer { Clip = clip, Loop = clip.Looping };
+            float drift = MathF.Abs(layer.Time * clip.FrameRate - partial.Frame);
+            if (clip.Looping) drift = MathF.Min(drift, clip.NumFrames - drift);
+            if (held || drift > 2f || !player.Layers.Contains(layer)) layer.SeekToFrame(partial.Frame);
+            layer.Weight = partial.Weight;
+            kept.Add(layer);
+        }
+        player.Layers.Clear();
+        player.Layers.AddRange(kept);
     }
 
     /// <summary>The game no longer drives the Moby: back to its default, or still.</summary>
@@ -125,15 +145,15 @@ public static class MobyAnimations
         if (_defaultsOn) StartDefault(moby);
     }
 
-    /// <summary>The clip the game plays, found in the Moby's own set by name, else by index and length.</summary>
-    private static AnimationClip? Match(EntityMoby moby, LiveAnimation live)
+    /// <summary>A clip the game plays, found in the Moby's own set by name, else by index and length.</summary>
+    private static AnimationClip? Match(EntityMoby moby, string name, int localIndex, int frames)
     {
         if (moby.BaseMoby.Skeleton == null) return null;
         var clips = moby.BaseMoby.Animations;
         foreach (var clip in clips)
-            if (clip.Name == live.Name && !clip.Additive) return clip;
+            if (clip.Name == name) return clip;
         foreach (var clip in clips)
-            if (clip.LocalIndex == live.LocalIndex && clip.NumFrames == live.Frames && !clip.Additive) return clip;
+            if (clip.LocalIndex == localIndex && clip.NumFrames == frames) return clip;
         return null;
     }
 
