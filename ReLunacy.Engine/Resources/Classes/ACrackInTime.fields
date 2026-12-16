@@ -93,9 +93,16 @@ class 0x47 MobyBaseUpdate : 0x6
 {
     [0x10, u8] Base flag = "";
     [0x14, Moby, runtime] Moby instance = "Filled in by the game.";
+    [0x18, u32] = "";
+    [0x1C, u32, runtime] Animation track = "The track Moby::PlayAnim started for the current animation.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x20, u16, runtime] Playing sounds = "The sounds this object is playing.";
+    [0x30, u32, runtime] Animation = "The animation it plays (the id given to Moby::PlayAnim). A vendor: 8 idle, 3 facing the hero, 0x19 talking, 0x16 busy.";
+    [0x34, u32, runtime] Animation variant = "The second id given to Moby::PlayAnim (which take of the animation).";
+    [0x38, u16, runtime] Animation counter = "Set to 0 when an animation starts.";
+    [0x3A, u16, runtime] Animation sequence = "The sequence found for the animation and variant asked for; 0xFFFF when none.";
     [0x3C, s32] = "-1 in every file: a run-time slot.";
+    [0x50, u16, runtime] Started sequence = "The animation sequence (+0x3A) when the current animation started.";
     [0x54, u32] = "0xFFFF in every file: a run-time slot.";
     [0x59, bool] Start deactivated = "The object is hidden and idle until a script activates it.";
     [0x5A, u8, runtime] Initialised = "";
@@ -603,6 +610,11 @@ class 0x220 VendorBase : 0x47
     [0xC4, float] Close range = "";
     [0xC8, float] = "";
     [0x1C0, component(0x98)] Prompt = "The prompt shown near the object.";
+    [0x1F8, float, runtime] Prompt input axis 4 = "The prompt's copy of the hero's input (from +0x1C8: held, pressed, released buttons, then analog axes), read while it listens.";
+    [0x1FC, float, runtime] Prompt input axis 5 = "";
+    [0x200, float, runtime] Prompt input axis 6 = "";
+    [0x208, s32, runtime] Prompt slot = "Its place in the prompt manager while the hero is in range; -1 otherwise.";
+    [0x20C, float] Prompt priority = "Of the prompts in range, the highest priority takes the button.";
     [0x218, text] Prompt text = "Text of the prompt.";
     [0x21C, Volume] Prompt volume = "The prompt also shows while the hero is inside.";
     [0x224, float] Prompt range = "The prompt shows within this distance.";
@@ -610,12 +622,21 @@ class 0x220 VendorBase : 0x47
     [0x248, float] Prompt value B = "";
     [0x254, u8, runtime] Prompt 3D distance = "";
     [0x255, u8, runtime] Prompt enabled = "";
-    [0x256, u8, runtime] Prompt showing = "";
+    [0x256, bool, runtime] Show prompt = "";
     [0x257, u8, runtime] Prompt button state = "";
     [0x270, Volume] Exit volume = "";
-    [0x290, float] Face At (Y radians?) = "";
+    [0x280, float, runtime] Rest facing X = "The way it faced when it started; it turns back to it when nobody is near.";
+    [0x284, float, runtime] Rest facing Y = "";
+    [0x288, float, runtime] Rest facing Z = "";
+    [0x290, float, runtime] Face at X = "The way it turns to (a unit vector): toward the hero in range when more than 10 degrees off, else its rest facing.";
+    [0x294, float, runtime] Face at Y = "";
+    [0x298, float, runtime] Face at Z = "";
+    [0x2A0, float, runtime] Rotation speed = "How fast it turns; the turning sound (0x18A) plays while it does.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
-    [0x2A4, float, runtime] Timer = "Counts down to zero.";
+    [0x2A4, float, runtime] Fidget timer = "Counts down; at 0, facing the hero, it plays a fidget and waits 9 to 15 s again.";
+    [0x2A8, sound, runtime] Last line = "The last line it said.";
+    [0x2AC, float, runtime] Last line time = "Game time of its last line, kept at now while one plays. Opening the menu sets it to now + 130 s, which keeps it quiet.";
+    [0x2B5, u8, runtime] Opened = "Set once the hero has opened it.";
 }
 
 class 0x221 VendorArmor : 0x220
@@ -1705,6 +1726,7 @@ class 0x569 Damageable : 0x47
 {
     [0x5C, SpawnRule] Spawn rule = "Whether the object is there, given the state of its level segment.";
     [0x60, component(0x24)] Reward = "What breaking it pays. Set by the game for each crate type.";
+    [0x84, float, runtime] Lifetime ? = "";
     [0x1B4, ref] = "";
     [0x1B8, ref] = "";
     [0x1E0, u32] Health type = "";
