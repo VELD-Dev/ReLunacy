@@ -90,8 +90,12 @@ public partial class PropertyInspectorFrame
             if (ImGui.IsItemHovered()) ImGui.SetTooltip($"+0x{offset:X}  {field?.TypeText ?? $"{size} bytes"}" + (field?.Description is { Length: > 0 } d ? "\n" + d : ""));
             ImGui.TableNextColumn();
             if (changing) ImGui.TableSetBgColor(ImGuiTableBgTarget.CellBg, ImGui.GetColorU32(new Vector4(1f, 0.85f, 0.3f, 0.18f)));
-            if (field is { Kind: ClassFieldKind.Reference, Length: 4 })
-                LiveReference(region, link, BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(offset)), false);
+            if (field != null && Linked(field))
+            {
+                ImGui.PushID("game");
+                LiveLinked(game, region, link, bytes, field, null, file: false);
+                ImGui.PopID();
+            }
             else
             {
                 string shown = field != null ? Display(game, bytes, field) : value;
@@ -100,8 +104,12 @@ public partial class PropertyInspectorFrame
                 Bits(game, bytes, offset, size, field);
             }
             ImGui.TableNextColumn();
-            if (inFile && field is { Kind: ClassFieldKind.Reference, Length: 4 })
-                LiveReference(region, null, BinaryPrimitives.ReadUInt32BigEndian(moby.Settings.AsSpan(offset)), true);
+            if (inFile && field != null && Linked(field))
+            {
+                ImGui.PushID("file");
+                LiveLinked(game, region, null, moby.Settings, field, moby.References, file: true);
+                ImGui.PopID();
+            }
             else if (inFile)
             {
                 ImGui.TextDisabled(field != null ? Display(game, moby.Settings, field) : file);
@@ -157,6 +165,67 @@ public partial class PropertyInspectorFrame
         }
         if (file) ImGui.TextDisabled($"0x{word:X8}");
         else ImGui.TextUnformatted($"0x{word:X8}");
+    }
+
+    /// <summary>A field shown by what it names rather than as a number.</summary>
+    private static bool Linked(ClassField f) => f.Length == 4 && f.Kind is ClassFieldKind.Reference or ClassFieldKind.TextId
+        or ClassFieldKind.Sound or ClassFieldKind.MobyClass or ClassFieldKind.Effect or ClassFieldKind.ReferenceList;
+
+    /// <summary>A reference, text, sound, Moby class or effect field, read-only: its number, then what it names.</summary>
+    private static void LiveLinked(Engine.Games.GameId? game, EntityRegion? region, LiveLink? link, byte[] b, ClassField f,
+        IReadOnlyList<ClueReference>? references, bool file)
+    {
+        if (f.Offset + 4 > b.Length) return;
+        uint word = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(f.Offset));
+        void Number(string text)
+        {
+            if (file) ImGui.TextDisabled(text);
+            else ImGui.TextUnformatted(text);
+        }
+        switch (f.Kind)
+        {
+            case ClassFieldKind.Reference:
+                LiveReference(region, link, word, file);
+                break;
+            case ClassFieldKind.ReferenceList:
+            {
+                // The file's list, kept outside the struct; in the game the word is a pointer to it.
+                var entries = references?.Where(r => r.InList && r.Offset == f.Offset).OrderBy(r => r.Item).ToList();
+                if (entries == null) { Number($"0x{word:X8}"); break; }
+                ImGui.BeginGroup();
+                if (entries.Count == 0) ImGui.TextDisabled(LM.Get("GUI_Frame_InstanceInspector_ReferenceNone"));
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    ImGui.PushID(i);
+                    ReferenceLink(region, entries[i].Kind, entries[i].Name, entries[i].Index);
+                    ImGui.PopID();
+                }
+                ImGui.EndGroup();
+                break;
+            }
+            case ClassFieldKind.TextId:
+            {
+                int id = (int)word;
+                Number(id.ToString());
+                string? folder = string.IsNullOrEmpty(Program.ProvidedPath) ? null : Engine.Config.GameConfigs.GameFolderFor(Program.ProvidedPath);
+                if (id == 0 || folder == null || Engine.Text.GameText.Reference(folder) is not { } text) break;
+                ImGui.SameLine();
+                RenderTextFieldLink(id, id > 0 && id < text.Entries.Count ? text.Entries[id].Text : null, Engine.Text.GameText.TagName(game, id));
+                break;
+            }
+            case ClassFieldKind.Sound:
+                Number(((int)word).ToString());
+                SoundEditor((int)word, true, _ => { });
+                break;
+            case ClassFieldKind.MobyClass:
+                Number(word.ToString());
+                MobyClassEditor(word, true, _ => { });
+                break;
+            case ClassFieldKind.Effect:
+                Number(word.ToString());
+                EffectEditor(word, true, _ => { });
+                break;
+        }
     }
 
     /// <summary>A documented field as shown: an enum by its entry's name, the raw value beside it.</summary>
