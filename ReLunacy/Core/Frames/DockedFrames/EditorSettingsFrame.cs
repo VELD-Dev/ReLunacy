@@ -188,6 +188,9 @@ internal class EditorSettingsFrame : Frame
                 ImGui.DragInt(LM.Get("GUI_Frame_EditorSettings_LiveFieldsInterval"), ref Program.Settings.LiveFieldsIntervalMs, 1, 0, 1000, "%d ms", ImGuiSliderFlags.AlwaysClamp);
                 ImGui.SameLine();
                 ImGuiPlus.HelpMarker(LM.Get("GUI_Frame_EditorSettings_LiveFieldsIntervalHelp"));
+                ImGui.Checkbox(LM.Get("GUI_Frame_EditorSettings_LiveShowSpawned"), ref Program.Settings.LiveShowSpawned);
+                ImGui.SameLine();
+                ImGuiPlus.HelpMarker(LM.Get("GUI_Frame_EditorSettings_LiveShowSpawnedHelp"));
                 ImGui.EndGroup();
                 ImGui.EndTabItem();
             }

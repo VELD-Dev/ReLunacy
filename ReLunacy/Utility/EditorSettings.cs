@@ -149,6 +149,8 @@ public class EditorSettings
     // fields are read. 0 reads the fields every frame.
     public int LiveMobyIntervalMs;
     public int LiveFieldsIntervalMs;
+    // Hook on RPCS3: draw the Mobys the game spawned (bolts, the wrench, Clank).
+    public bool LiveShowSpawned;
     // Mobys in the 3D View play their idle clip.
     public bool PlayDefaultAnimations;
     public Vector4 VolumeColor;
@@ -304,6 +306,7 @@ public class EditorSettings
         CameraPovFov = 75.9f;
         LiveMobyIntervalMs = 33;
         LiveFieldsIntervalMs = 33;
+        LiveShowSpawned = true;
         PlayDefaultAnimations = true;
         VolumeColor = new Vector4(1f, 1f, 0f, 1f);
         // Semi-transparent blue; alpha is the overlay's opacity over the level.

@@ -62,6 +62,7 @@ public sealed class LiveLink
         Session?.Dispose();
         Session = null;
         Restore();
+        LiveSpawns.Clear(LunaWindow.Instance.AssetManager);
         _mobys = [];
         _scene = null;
         _sequence = -1;
@@ -121,6 +122,7 @@ public sealed class LiveLink
             else if (_following.Contains(moby)) Release(moby, assets);
         }
         Mismatched = mismatched;
+        LiveSpawns.Update(snap, _live.Values.Select(l => l.Handle).ToHashSet(), assets);
     }
 
     private void Collect()

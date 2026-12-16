@@ -61,6 +61,7 @@ internal static class ToolsMenuDraw
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(LM.Get("GUI_Live_FollowHint"));
         if (link.Attached)
             ImGui.TextDisabled(LM.Get("GUI_Live_Status", link.Following, link.LiveMobys)
+                + (Core.Live.LiveSpawns.Count > 0 ? "  " + LM.Get("GUI_Live_Spawned", Core.Live.LiveSpawns.Count) : "")
                 + (link.Mismatched > 0 ? "  " + LM.Get("GUI_Live_Mismatched", link.Mismatched) : ""));
         else if (link.Error != null)
             ImGui.TextColored(new System.Numerics.Vector4(1f, 0.55f, 0.4f, 1f), link.Error);

@@ -14,8 +14,12 @@ namespace ReLunacy.Engine.Live;
 /// <param name="Bangles">Moby +0x118: bit n shows file bangle n. Set from the class and instance masks at spawn, then
 /// by scripts (bangle_on/off, 0x228334/0x228274) and class code.</param>
 /// <param name="BangleSet">Moby +0x170: the bangle set drawn (instance record +0x32).</param>
+/// <param name="ClassTuid">The Moby class's asset TUID: Moby +0x54 points at the class's 0x100-byte header as loaded
+/// (Moby_InitForClass 0x644DE8), which keeps the file's TUID at +0xB0. 0 when unreadable.</param>
+/// <param name="Deactivated">Moby +0x68 bit 1, set by Moby_Deactivate (0x5238B4): spawned objects the game keeps but
+/// does not use (collected bolts, gadgets not out).</param>
 public readonly record struct LiveMoby(int Index, uint Handle, uint Address, uint Object, uint Class, Matrix4x4 World,
-    float Scale, uint Flags, ulong Bangles, byte BangleSet)
+    float Scale, uint Flags, ulong Bangles, byte BangleSet, ulong ClassTuid, bool Deactivated)
 {
     public Vector3 Position => World.Translation;
 }
@@ -43,7 +47,7 @@ public sealed class LiveSnapshot
     public required IReadOnlyDictionary<uint, LiveMoby> ByHandle { get; init; }
     /// <summary>Live handles of the wanted layers' Mobys, by index in the layer (0 = none).</summary>
     public required IReadOnlyDictionary<ushort, uint[]> LayerMobys { get; init; }
-    /// <summary>What the wanted layers' Mobys play, by handle; absent when nothing plays.</summary>
+    /// <summary>What each active Moby plays, by handle; absent when nothing plays.</summary>
     public required IReadOnlyDictionary<uint, LiveAnimation> Animations { get; init; }
 
     /// <summary>The live Moby a level instance became: its gameplay layer and index in that layer.</summary>
@@ -76,6 +80,8 @@ public sealed class LiveSession : IDisposable
     /// <summary>Clip records already read, by PS3 address: name, local index, frame count. Cleared on a level change.</summary>
     private readonly Dictionary<uint, (string Name, int Index, int Frames)> _clips = [];
     private uint _clipsLevel = uint.MaxValue;
+    /// <summary>Class TUIDs by class header address. Cleared on a level change.</summary>
+    private readonly Dictionary<uint, ulong> _classTuids = [];
 
     private LiveSession(LiveProfile profile, Rpcs3Memory memory)
     {
@@ -127,6 +133,7 @@ public sealed class LiveSession : IDisposable
         var p = Profile;
         var mem = Memory;
         uint level = mem.U32(p.LevelCurrent);
+        if (level != _clipsLevel) { _clips.Clear(); _classTuids.Clear(); _clipsLevel = level; }
 
         var mobys = new List<LiveMoby>();
         var byHandle = new Dictionary<uint, LiveMoby>();
@@ -135,6 +142,8 @@ public sealed class LiveSession : IDisposable
         if (array != 0 && last >= 0 && last < 0x10000
             && mem.TryRead(array, (last + 1) * LiveProfile.MobySize) is { } raw)
         {
+            Span<byte> word = stackalloc byte[4];
+            Span<byte> tuid = stackalloc byte[8];
             for (int i = 0; i <= last; i++)
             {
                 var m = raw.AsSpan(i * LiveProfile.MobySize, LiveProfile.MobySize);
@@ -143,11 +152,17 @@ public sealed class LiveSession : IDisposable
                 // A slot in use holds its own index in its handle; +0x50 is -1 in an unused one.
                 if ((handle & 0xFFFF) != i || BinaryPrimitives.ReadInt16BigEndian(m[0x50..]) == -1) continue;
                 uint cls = 0;
-                Span<byte> word = stackalloc byte[4];
                 if (obj != 0 && mem.TryRead(obj + 4, word)) cls = BinaryPrimitives.ReadUInt32BigEndian(word);
+                uint header = BinaryPrimitives.ReadUInt32BigEndian(m[0x54..]);
+                if (!_classTuids.TryGetValue(header, out ulong classTuid))
+                {
+                    classTuid = header != 0 && mem.TryRead(header + 0xB0, tuid) ? BinaryPrimitives.ReadUInt64BigEndian(tuid) : 0;
+                    _classTuids[header] = classTuid;
+                }
                 var moby = new LiveMoby(i, handle, array + (uint)(i * LiveProfile.MobySize), obj, cls, World(m),
                     F32(m, 0xD0), BinaryPrimitives.ReadUInt32BigEndian(m[0x64..]),
-                    BinaryPrimitives.ReadUInt64BigEndian(m[0x118..]), m[0x170]);
+                    BinaryPrimitives.ReadUInt64BigEndian(m[0x118..]), m[0x170], classTuid,
+                    (BinaryPrimitives.ReadUInt32BigEndian(m[0x68..]) & 2) != 0);
                 mobys.Add(moby);
                 byHandle[handle] = moby;
             }
@@ -168,12 +183,11 @@ public sealed class LiveSession : IDisposable
             }
         }
 
-        if (level != _clipsLevel) { _clips.Clear(); _clipsLevel = level; }
+        // Every active Moby's, the spawned ones as well as the wanted layers'.
         var animations = new Dictionary<uint, LiveAnimation>();
-        foreach (var handles in layers.Values)
-            foreach (uint handle in handles)
-                if (byHandle.TryGetValue(handle, out var moby) && Animation(mem, moby.Address) is { } animation)
-                    animations[handle] = animation;
+        foreach (var moby in mobys)
+            if (!moby.Deactivated && Animation(mem, moby.Address) is { } animation)
+                animations[moby.Handle] = animation;
 
         return new LiveSnapshot
         {

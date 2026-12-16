@@ -121,6 +121,8 @@ public class EntityManager : IDisposable
     /// only a handful ever play at once. Add on Play, remove on Stop or when a non-looping clip
     /// finishes.</summary>
     public List<EntityMoby> PlayingMobyAnimations { get; } = [];
+    /// <summary>Mobys the running game spawned (Hook on RPCS3): drawn, but in no region, so never picked or saved.</summary>
+    public List<EntityMoby> LiveSpawned { get; } = [];
 
     public void LoadRegion(Region? region, AssetManager am, GraphicsDevice gd)
     {
@@ -216,6 +218,8 @@ public class EntityManager : IDisposable
         foreach (var e in Foliage)
             if (e.ZoneTuid is not ulong zone || drawnZones.Contains(zone))
                 yield return e;
+
+        foreach (var e in LiveSpawned) yield return e;
     }
 
     public bool TryGetEntity(int id, out Entity? entity)
@@ -247,6 +251,7 @@ public class EntityManager : IDisposable
         Regions.Clear();
         Foliage.Clear();
         PlayingMobyAnimations.Clear();
+        LiveSpawned.Clear();
         GC.SuppressFinalize(this);
     }
 }

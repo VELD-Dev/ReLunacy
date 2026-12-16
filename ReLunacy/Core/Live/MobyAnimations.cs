@@ -137,12 +137,12 @@ public static class MobyAnimations
     }
 
     /// <summary>The game no longer drives the Moby: back to its default, or still.</summary>
-    public static void ReleaseLive(EntityMoby moby, AssetManager? assets)
+    public static void ReleaseLive(EntityMoby moby, AssetManager? assets, bool startDefault = true)
     {
         LiveFrames.Remove(moby);
         if (!Live.Remove(moby)) return;
         Stop(moby, assets);
-        if (_defaultsOn) StartDefault(moby);
+        if (_defaultsOn && startDefault) StartDefault(moby);
     }
 
     /// <summary>A clip the game plays, found in the Moby's own set by name, else by index and length.</summary>
