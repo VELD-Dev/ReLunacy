@@ -72,12 +72,13 @@ public sealed class LiveLink
     /// <summary>The live Moby a level Moby is drawn from; null when it is not followed.</summary>
     public LiveMoby? Of(EntityMoby moby) => _live.TryGetValue(moby, out var live) ? live : null;
 
-    /// <summary>The level Moby drawn from the live Moby with this handle; null when none is.</summary>
-    public EntityMoby? MobyOf(uint handle)
+    /// <summary>The level Moby drawn from the live Moby this word names: its handle, its address or its update
+    /// object's address. Null when none is.</summary>
+    public EntityMoby? MobyOf(uint word)
     {
-        if (handle == 0) return null;
+        if (word == 0) return null;
         foreach (var (moby, live) in _live)
-            if (live.Handle == handle) return moby;
+            if (live.Handle == word || live.Address == word || live.Object == word) return moby;
         return null;
     }
 
