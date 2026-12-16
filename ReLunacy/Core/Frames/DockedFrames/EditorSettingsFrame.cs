@@ -176,6 +176,18 @@ internal class EditorSettingsFrame : Frame
                 ImGui.EndGroup();
                 ImGui.EndTabItem();
             }
+            if (ImGui.BeginTabItem(LM.Get("GUI_Frame_EditorSettings_MemoryHook")))
+            {
+                ImGui.BeginGroup();
+                ImGui.DragInt(LM.Get("GUI_Frame_EditorSettings_LiveMobyInterval"), ref Program.Settings.LiveMobyIntervalMs, 1, 1, 1000, "%d ms", ImGuiSliderFlags.AlwaysClamp);
+                ImGui.SameLine();
+                ImGuiPlus.HelpMarker(LM.Get("GUI_Frame_EditorSettings_LiveMobyIntervalHelp"));
+                ImGui.DragInt(LM.Get("GUI_Frame_EditorSettings_LiveFieldsInterval"), ref Program.Settings.LiveFieldsIntervalMs, 1, 0, 1000, "%d ms", ImGuiSliderFlags.AlwaysClamp);
+                ImGui.SameLine();
+                ImGuiPlus.HelpMarker(LM.Get("GUI_Frame_EditorSettings_LiveFieldsIntervalHelp"));
+                ImGui.EndGroup();
+                ImGui.EndTabItem();
+            }
             if (ImGui.BeginTabItem("Debug settings"))
             {
                 ImGui.BeginGroup();

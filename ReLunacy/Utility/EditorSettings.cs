@@ -145,6 +145,10 @@ public class EditorSettings
     // Horizontal FOV, in degrees, of a camera looked through when its settings give none and the game's own
     // default is not known (View3D.GameDefaultFieldOfView).
     public float CameraPovFov;
+    // Hook on RPCS3: how often, in milliseconds, the game's Mobys (positions, bangles) and the inspected Moby's
+    // fields are read. 0 reads the fields every frame.
+    public int LiveMobyIntervalMs;
+    public int LiveFieldsIntervalMs;
     public Vector4 VolumeColor;
     public Vector4 NavmeshColor;
     public Vector4 VolumeSelectedColor;
@@ -296,6 +300,8 @@ public class EditorSettings
         CameraModelScale = 0.5f;
         ControllerIconScale = 3f;
         CameraPovFov = 75.9f;
+        LiveMobyIntervalMs = 33;
+        LiveFieldsIntervalMs = 33;
         VolumeColor = new Vector4(1f, 1f, 0f, 1f);
         // Semi-transparent blue; alpha is the overlay's opacity over the level.
         NavmeshColor = new Vector4(0.2f, 0.45f, 1f, 0.35f);

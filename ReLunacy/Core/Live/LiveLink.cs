@@ -68,10 +68,20 @@ public sealed class LiveLink
     /// <summary>The live Moby a level Moby is drawn from; null when it is not followed.</summary>
     public LiveMoby? Of(EntityMoby moby) => _live.TryGetValue(moby, out var live) ? live : null;
 
+    /// <summary>The level Moby drawn from the live Moby with this handle; null when none is.</summary>
+    public EntityMoby? MobyOf(uint handle)
+    {
+        if (handle == 0) return null;
+        foreach (var (moby, live) in _live)
+            if (live.Handle == handle) return moby;
+        return null;
+    }
+
     /// <summary>Once a frame, before the scene is drawn: applies the latest poll.</summary>
     public void Update(AssetManager? assets)
     {
         if (Session == null) return;
+        Session.Interval = TimeSpan.FromMilliseconds(Math.Max(1, Program.Settings.LiveMobyIntervalMs));
         if (Session.Error != null)
         {
             string why = Session.Error;

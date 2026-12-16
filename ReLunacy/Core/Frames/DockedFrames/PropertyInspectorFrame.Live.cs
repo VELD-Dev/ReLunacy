@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using ReLunacy.Core.Live;
+using ReLunacy.Core.Selection;
 using ReLunacy.Engine.Assets.LevelElements;
 using ReLunacy.Engine.Scene;
 using ReLunacy.Utility.Localization;
@@ -34,7 +35,8 @@ public partial class PropertyInspectorFrame
         int length = moby.Settings.Length;
         if (registry != null && registry.Sizes.TryGetValue(live.Class, out int classSize)) length = Math.Max(length, classSize);
         foreach (var f in fields) length = Math.Max(length, f.Offset + f.Length);
-        if (session.Read(live.Object, length) is not { } bytes) return;
+        if (LiveFields(session, live.Object, length) is not { } bytes) return;
+        var region = RegionOf(moby);
 
         ImGui.Checkbox(LM.Get("GUI_Live_Undocumented"), ref _liveUndocumented);
         ImGui.SameLine();
@@ -89,16 +91,133 @@ public partial class PropertyInspectorFrame
             else ImGui.TextUnformatted(name);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip($"+0x{offset:X}  {field?.TypeText ?? $"{size} bytes"}" + (field?.Description is { Length: > 0 } d ? "\n" + d : ""));
             ImGui.TableNextColumn();
-            if (changing) ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), value);
-            else ImGui.TextUnformatted(value);
+            if (changing) ImGui.TableSetBgColor(ImGuiTableBgTarget.CellBg, ImGui.GetColorU32(new Vector4(1f, 0.85f, 0.3f, 0.18f)));
+            if (field is { Kind: ClassFieldKind.Reference, Length: 4 })
+                LiveReference(region, link, BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(offset)), false);
+            else
+            {
+                string shown = field != null ? Display(game, bytes, field) : value;
+                if (changing) ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), shown);
+                else ImGui.TextUnformatted(shown);
+                Bits(game, bytes, offset, size, field);
+            }
             ImGui.TableNextColumn();
-            ImGui.TextDisabled(file);
+            if (inFile && field is { Kind: ClassFieldKind.Reference, Length: 4 })
+                LiveReference(region, null, BinaryPrimitives.ReadUInt32BigEndian(moby.Settings.AsSpan(offset)), true);
+            else if (inFile)
+            {
+                ImGui.TextDisabled(field != null ? Display(game, moby.Settings, field) : file);
+                Bits(game, moby.Settings, offset, size, field);
+            }
             ImGui.PopID();
         }
         ImGui.EndTable();
     }
 
     private static bool _liveUndocumented, _liveChangingOnly, _liveDiffersOnly;
+    private static byte[]? _liveBytes;
+    private static uint _liveBytesObject;
+    private static double _liveBytesAt = double.NegativeInfinity;
+
+    /// <summary>The update object's bytes, read again once the fields refresh interval has passed.</summary>
+    private static byte[]? LiveFields(Engine.Live.LiveSession session, uint address, int length)
+    {
+        double now = ImGui.GetTime();
+        if (_liveBytes == null || _liveBytesObject != address || _liveBytes.Length != length
+            || (now - _liveBytesAt) * 1000.0 >= Program.Settings.LiveFieldsIntervalMs)
+        {
+            _liveBytes = session.Read(address, length);
+            _liveBytesObject = address;
+            _liveBytesAt = now;
+        }
+        return _liveBytes;
+    }
+
+    /// <summary>A reference word: the instance it names as a link. In the game, a word that is a live Moby's handle
+    /// links to the level Moby drawn from it.</summary>
+    private static void LiveReference(EntityRegion? region, LiveLink? link, uint word, bool file)
+    {
+        if (word == 0)
+        {
+            ImGui.TextDisabled(LM.Get("GUI_Frame_InstanceInspector_ReferenceNone"));
+            return;
+        }
+        if (region?.References?.Decode(word) is { } named)
+        {
+            ReferenceLink(region, named.Kind, named.Name, named.Index);
+            return;
+        }
+        if (link?.MobyOf(word) is { } target)
+        {
+            string label = $"Moby {target.Name}";
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.45f, 0.75f, 1f, 1f));
+            bool clicked = ImGui.Selectable($"{label}##live_{word:X8}", false, ImGuiSelectableFlags.None, ImGui.CalcTextSize(label));
+            ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{LM.Get("GUI_Frame_InstanceInspector_ReferenceSelect")}\n0x{word:X8}");
+            if (clicked) SelectionManager.Singleton.Select(target);
+            return;
+        }
+        if (file) ImGui.TextDisabled($"0x{word:X8}");
+        else ImGui.TextUnformatted($"0x{word:X8}");
+    }
+
+    /// <summary>A documented field as shown: an enum by its entry's name, the raw value beside it.</summary>
+    private static string Display(Engine.Games.GameId? game, byte[] b, ClassField f)
+    {
+        if (f.Kind != ClassFieldKind.Enum || f.Offset + f.Length > b.Length) return Format(b, f);
+        long value = Value(b, f.Offset, f.Length);
+        string raw = Hex(value, f.Length);
+        var list = ClassFields.Enum(game, f.TypeName);
+        if (list == null) return raw;
+        if (list.Flags)
+        {
+            if (value == 0) return $"- ({raw})";
+            var names = list.Entries.Where(e => e.Value != 0 && (value & e.Value) == e.Value).Select(e => e.Name).ToList();
+            return names.Count == 0 ? raw : $"{string.Join(" | ", names)} ({raw})";
+        }
+        return list.Entries.FirstOrDefault(e => e.Value == value) is { Name: { } name } ? $"{name} ({raw})" : $"? ({raw})";
+    }
+
+    /// <summary>With Alt held over a flags enum or an undocumented integer, its set bits, named where the enum names them.</summary>
+    private static void Bits(Engine.Games.GameId? game, byte[] b, int offset, int size, ClassField? f)
+    {
+        if (!ImGui.IsItemHovered() || offset + size > b.Length) return;
+        var list = f is { Kind: ClassFieldKind.Enum } ? ClassFields.Enum(game, f.TypeName) : null;
+        if (f != null && list is not { Flags: true }) return;
+        if (f == null && size == 4 && GuessType(BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(offset))) == SettingType.Float) return;
+        if (!ImGui.GetIO().KeyAlt)
+        {
+            ImGui.SetTooltip(LM.Get("GUI_Live_BitsHint"));
+            return;
+        }
+        long value = Value(b, offset, size);
+        ImGui.BeginTooltip();
+        for (int bit = 0; bit < size * 8; bit++)
+        {
+            bool set = (value >> bit & 1) != 0;
+            string? name = list?.Entries.FirstOrDefault(e => e.Value == 1L << bit).Name;
+            if (!set && name == null) continue;
+            string line = $"{(set ? "1" : "0")}  bit {bit,2}" + (name != null ? $"  {name}" : "");
+            if (set) ImGui.TextUnformatted(line);
+            else ImGui.TextDisabled(line);
+        }
+        if (value == 0 && list == null) ImGui.TextDisabled("0");
+        ImGui.EndTooltip();
+    }
+
+    private static long Value(byte[] b, int offset, int size) => size switch
+    {
+        1 => b[offset],
+        2 => BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(offset)),
+        _ => BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(offset)),
+    };
+
+    private static string Hex(long value, int size) => size switch
+    {
+        1 => $"0x{value:X2}",
+        2 => $"0x{value:X4}",
+        _ => $"0x{value:X8}",
+    };
     private static uint _liveObject;
     private static readonly Dictionary<int, (string? Value, double Changed)> _liveSeen = [];
 
