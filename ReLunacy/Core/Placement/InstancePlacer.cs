@@ -48,6 +48,7 @@ public static class InstancePlacer
     /// the object is not turned. Null when it could not be placed (old engine, no zone for a Tie, asset not loaded).</summary>
     public static Entity? PlaceNew(DraggedAsset asset, Vector3 position, Quaternion? rotation = null)
     {
+        if (Live.LiveLink.Locked) return null;
         var level = LunaWindow.Instance.Level;
         if (level == null || level.IsOldEngine || TargetRegion() is not { } region) return null;
         var layer = region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity);
@@ -64,6 +65,7 @@ public static class InstancePlacer
 
     public static Entity? CreateVolume(VolumeShape shape, Vector3 position, Quaternion? rotation = null)
     {
+        if (Live.LiveLink.Locked) return null;
         if (!Available || TargetRegion() is not { } region) return null;
         var entity = region.CreateVolume(shape, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
         Commit(region, entity, "GUI_Undo_Create");
@@ -73,6 +75,7 @@ public static class InstancePlacer
     /// <summary>A path of two keys, <paramref name="length"/> long, centred on <paramref name="centre"/> along <paramref name="direction"/>.</summary>
     public static Entity? CreatePath(Vector3 centre, Vector3 direction, float length = 6f)
     {
+        if (Live.LiveLink.Locked) return null;
         if (!Available || TargetRegion() is not { } region) return null;
         var half = Vector3.Normalize(direction) * (length * 0.5f);
         var entity = region.CreatePath(centre - half, centre + half, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
@@ -82,6 +85,7 @@ public static class InstancePlacer
 
     public static Entity? CreateController(ClassOption option, Vector3 position, Quaternion? rotation = null)
     {
+        if (Live.LiveLink.Locked) return null;
         if (!Available || TargetRegion() is not { } region) return null;
         var entity = region.CreateController(option, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
         Commit(region, entity, "GUI_Undo_Create");
@@ -100,6 +104,7 @@ public static class InstancePlacer
     /// <summary>A box volume with a new Clue of <paramref name="option"/>, as one undo step.</summary>
     public static Entity? CreateClue(ClassOption option, Vector3 position, Quaternion? rotation = null)
     {
+        if (Live.LiveLink.Locked) return null;
         if (!Available || TargetRegion() is not { } region) return null;
         var volume = region.CreateVolume(VolumeShape.Box, position, rotation, region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity));
         region.Add(volume);
@@ -123,6 +128,7 @@ public static class InstancePlacer
     /// <paramref name="position"/>, as one undo step. The volume takes the shape and size of the existing controller's.</summary>
     public static Entity? CreateControllerWithVolume(ClassOption option, Vector3 position, Quaternion? rotation = null)
     {
+        if (Live.LiveLink.Locked) return null;
         if (!Available || TargetRegion() is not { } region || VolumeField(region, option) is not { } offset) return null;
         ushort? layer = region.LayerIndexOf(SelectionManager.Singleton.SelectedEntity);
         var template = (option.Template as EntityController)?.Controller;
@@ -144,6 +150,7 @@ public static class InstancePlacer
     /// a spot or directional light points along <paramref name="forward"/>.</summary>
     public static Entity? CreateBakeLight(BakeLightKind kind, Vector3 position, Vector3 forward)
     {
+        if (Live.LiveLink.Locked) return null;
         if (!Available || TargetRegion() is not { } region) return null;
         int n = region.BakeLights.Count + 1;
         var light = new EntityBakeLight(kind, $"{kind}Light_{n}") { Layer = SelectionManager.Singleton.SelectedEntity is { } at ? region.LayerOf(at) : null };
@@ -159,6 +166,11 @@ public static class InstancePlacer
     /// Null, with <paramref name="problem"/>, when it could not be made.</summary>
     public static MoonCreated? CreateMoon(MoonRequest request, out string? problem)
     {
+        if (Live.LiveLink.Locked)
+        {
+            problem = LM.Get("GUI_Live_Locked");
+            return null;
+        }
         var created = MoonCreator.Create(request, out problem);
         if (created == null) return null;
         AfterChange(created.Entities);
@@ -195,6 +207,11 @@ public static class InstancePlacer
     /// paths in an Area, volumes with a Clue in a Scent), as one undo step. False, with <paramref name="problem"/>, when it cannot be made.</summary>
     public static bool CreateGroup(string kind, string name, int layer, out string? problem)
     {
+        if (Live.LiveLink.Locked)
+        {
+            problem = LM.Get("GUI_Live_Locked");
+            return false;
+        }
         problem = null;
         if (!Available || TargetRegion() is not { } region) { problem = "no region"; return false; }
         var members = SelectionManager.Singleton.Selection.Where(e => IsGroupMember(kind, e)).Where(region.Contains).ToList();
@@ -231,6 +248,7 @@ public static class InstancePlacer
     /// (<see cref="Frames.Modals.ConfirmDeleteModal"/>), then one undo step takes them out.</summary>
     public static void DeleteGroups(EntityRegion region, IReadOnlyList<GroupRef> groups)
     {
+        if (Live.LiveLink.Locked) return;
         groups = [.. groups.Where(g => region.CanDeleteGroup(g.Kind, g.Handle))];
         if (groups.Count == 0 || LunaWindow.Instance.IsAnyFrameOpened<Frames.Modals.ConfirmDeleteModal>()) return;
         var plan = region.PlanDeleteGroups(groups);
@@ -253,6 +271,7 @@ public static class InstancePlacer
     /// <summary>Delete on a zone: its Ties go with it. One a save wrote (or the level's own) leaves the files at the next save.</summary>
     public static void DeleteZone(EntityRegion region, EntityZone zone)
     {
+        if (Live.LiveLink.Locked) return;
         if (LunaWindow.Instance.IsAnyFrameOpened<Frames.Modals.ConfirmDeleteModal>()) return;
         var problem = region.DeleteZoneProblem(zone);
         var also = region.ZoneContents(zone).Select(t => $"Tie {t.Name}").ToList();
@@ -271,6 +290,7 @@ public static class InstancePlacer
     /// <summary>Delete on a layer: its instances and groups go with it. One a save wrote (or the level's own) leaves the files at the next save.</summary>
     public static void DeleteLayer(EntityRegion region, string layer)
     {
+        if (Live.LiveLink.Locked) return;
         if (LunaWindow.Instance.IsAnyFrameOpened<Frames.Modals.ConfirmDeleteModal>()) return;
         var problem = region.DeleteLayerProblem(layer);
         var (instances, groups) = problem == null ? region.LayerContents(layer) : ([], []);
@@ -311,6 +331,7 @@ public static class InstancePlacer
     /// (<see cref="Frames.Modals.DeleteInstancesModal"/>); anything else is refused there.</summary>
     public static void DeleteSelection()
     {
+        if (Live.LiveLink.Locked) return;
         var selection = SelectionManager.Singleton.Selection.Select(e => e is EntityPathPoint p ? p.Owner : e).Distinct().ToList();
         if (selection.Count == 0) return;
         // Bake lights are the editor's own: they go at once, as new instances do.
@@ -329,6 +350,7 @@ public static class InstancePlacer
     /// <paramref name="fresh"/> are removed with them.</summary>
     public static void DeleteRetail(IReadOnlyList<(EntityRegion Region, IReadOnlyList<Entity> Entities)> groups, IReadOnlyList<Entity> fresh)
     {
+        if (Live.LiveLink.Locked) return;
         var states = new List<(EntityRegion Region, DeletionState State)>();
         foreach (var (region, entities) in groups) states.Add((region, region.Delete([.. entities])));
         var removed = fresh.Where(e => e.New != null).ToList();

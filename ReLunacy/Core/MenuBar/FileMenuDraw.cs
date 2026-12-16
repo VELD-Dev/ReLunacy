@@ -47,14 +47,14 @@ internal static class FileMenuDraw
 
     internal static void SaveLevelMenuItem()
     {
-        if (!ImGui.MenuItem(LM.Get("GUI_Project_Save"), "CTRL+S", false, (Program.ProvidedPath != string.Empty || ProjectSession.HasPendingFiles)))
+        if (!ImGui.MenuItem(LM.Get("GUI_Project_Save"), "CTRL+S", false, (Program.ProvidedPath != string.Empty || ProjectSession.HasPendingFiles) && !Core.Live.LiveLink.Locked))
             return;
         SaveProject();
     }
 
     internal static void InstallMenuItem()
     {
-        if (!ImGui.MenuItem(LM.Get("GUI_Project_Install"), "", false, ProjectSession.Current != null))
+        if (!ImGui.MenuItem(LM.Get("GUI_Project_Install"), "", false, ProjectSession.Current != null && !Core.Live.LiveLink.Locked))
             return;
         if (!LunaWindow.Instance.IsAnyFrameOpened<InstallProjectModal>())
             LunaWindow.Instance.AddFrame(new InstallProjectModal());
@@ -63,7 +63,7 @@ internal static class FileMenuDraw
     internal static void SaveLevelShortcut()
     {
         var io = ImGui.GetIO();
-        if (!io.KeyCtrl || io.KeyAlt || !ImGui.IsKeyPressed(ImGuiKey.S, false)) return;
+        if (!io.KeyCtrl || io.KeyAlt || !ImGui.IsKeyPressed(ImGuiKey.S, false) || Core.Live.LiveLink.Locked) return;
 
         var window = LunaWindow.Instance;
         if (window.GetFirstFrame<LuaEnvironmentFrame>() is { Focused: true } lua) lua.Save();
@@ -75,6 +75,7 @@ internal static class FileMenuDraw
 
     internal static void SaveProject(Action? afterSave = null)
     {
+        if (Core.Live.LiveLink.Locked) return;
         if (!ProjectSession.SavePendingFiles()) return;
         if (Program.ProvidedPath.Length == 0
             || (!ProjectSession.HasUnsavedEdits && afterSave != null))
@@ -117,7 +118,7 @@ internal static class FileMenuDraw
 
     internal static void ImportMenu()
     {
-        if (!ImGui.BeginMenu(LM.Get("GUI_MenuItem_Import"), LunaWindow.Instance.Level != null)) return;
+        if (!ImGui.BeginMenu(LM.Get("GUI_MenuItem_Import"), LunaWindow.Instance.Level != null && !Core.Live.LiveLink.Locked)) return;
         bool available = ImportModelModal.Available;
         if (ImGui.MenuItem(LM.Get("GUI_MenuItem_ImportModel"), "", false, available)) ImportModelModal.Choose();
         if (!available && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(LM.Get("GUI_ImportModel_ACiTOnly"));

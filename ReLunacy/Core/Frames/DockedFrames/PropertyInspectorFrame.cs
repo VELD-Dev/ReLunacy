@@ -124,10 +124,14 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
         ImGui.EndGroup();
         ImGui.SameLine();
         ImGui.BeginGroup();
+        ImGui.BeginDisabled(Core.Live.LiveLink.Locked);
         RenderNameField(SelectedEntity);
+        ImGui.EndDisabled();
         ImGui.Text(SelectedEntity.GetType().Name);
         ImGui.EndGroup();
+        ImGui.BeginDisabled(Core.Live.LiveLink.Locked);
         if (SelectedEntity.New is { Saved: false } made) RenderNewInstance(made);
+        ImGui.EndDisabled();
 
         if (ClueClasses.KnownBreakingEffect(Core.LunaWindow.Instance.Level?.GameDefinition?.Id, SelectedEntity.Name) is { } breaking)
             ImGui.TextColored(new Vector4(1f, 0.45f, 0.35f, 1f), LM.Get("GUI_Frame_InstanceInspector_KnownBreaking", breaking));
@@ -138,8 +142,9 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
         var entityBefore = new Lazy<Core.Undo.UndoManager.Session>(() => Core.Undo.UndoManager.Singleton.Begin([entity]));
         if (!ImGui.IsAnyItemActive()) _ = entityBefore.Value;
 
-        // Read-only kinds (shrubs) show their transform without letting it be typed over.
-        ImGui.BeginDisabled(SelectedEntity.IsReadOnly);
+        // Read-only kinds (shrubs) show their transform without letting it be typed over; hooked on the game, every
+        // entity does, and a followed Moby shows where the game has it.
+        ImGui.BeginDisabled(SelectedEntity.IsReadOnly || Core.Live.LiveLink.Locked);
         if (ImGui.InputFloat3(LM.Get("GUI_Frame_InstanceInspector_Position"), ref selectedPosition, "%.3fm"))
         {
             var t = SelectedEntity.Transform;
@@ -204,7 +209,9 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
         RenderReferenceIds(SelectedEntity);
 
         RenderMemberships(SelectedEntity);
+        ImGui.BeginDisabled(Core.Live.LiveLink.Locked);
         InstanceAssignPanel.Draw(SelectedEntity);
+        ImGui.EndDisabled();
 
         if (SelectedEntity is EntityMoby moby)
         {
@@ -582,6 +589,12 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
         selectedPosition = SelectedEntity.Transform.Translation;
         selectedAngle = SelectedEntity.Transform.Rotation.ToEuler() * (180f / MathF.PI);
         selectedScale = SelectedEntity is EntityVolume volume ? volume.scale : SelectedEntity.Transform.Scale;
+        if (SelectedEntity is EntityMoby { LiveWorld: { } live } && Matrix4x4.Decompose(live, out var liveScale, out var liveRotation, out var liveTranslation))
+        {
+            selectedPosition = liveTranslation;
+            selectedAngle = liveRotation.ToEuler() * (180f / MathF.PI);
+            selectedScale = liveScale;
+        }
         selectedBSphere = SelectedEntity.BoundingSphere.GetXYZ();
         selectedBSphereRadius = SelectedEntity.BoundingSphere.W;
         if (SelectedEntity is EntityMoby moby)
@@ -702,12 +715,12 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
     {
         var refs = region?.References;
         // The old engine's class data is shown but not editable: nothing writes it back.
-        _readOnlySettings = region?.IsOldEngine == true;
+        _readOnlySettings = region?.IsOldEngine == true || Core.Live.LiveLink.Locked;
         var game = Core.LunaWindow.Instance.Level?.GameDefinition?.Id;
         var registry = Engine.Loading.Readers.ClassRegistry.Find(game);
         if (registry != null && registry.Sizes.TryGetValue(cls, out int classSize) && classSize != settings.Length)
             ImGui.TextColored(new Vector4(1f, 0.7f, 0.3f, 1f), LM.Get("GUI_Frame_InstanceInspector_ClassSizeMismatch", settings.Length, classSize));
-        bool canWriteReferences = refs is { Editable: true };
+        bool canWriteReferences = refs is { Editable: true } && !Core.Live.LiveLink.Locked;
         // An edit, or its undo, moved a reference word: the instance's references follow, and the volumes' roles.
         if (canWriteReferences && region != null)
         {

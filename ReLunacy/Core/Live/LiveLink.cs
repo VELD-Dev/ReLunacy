@@ -17,6 +17,10 @@ public sealed class LiveLink
     public string? Error { get; private set; }
     public bool Attached => Session != null;
 
+    /// <summary>The level cannot be edited while hooked: the scene shows the game, and leaving the hook puts every
+    /// Moby back where the level (or the project) has it.</summary>
+    public static bool Locked => Singleton.Attached;
+
     /// <summary>Level Mobys drawn from the game, and those whose live Moby is another class (left as in the file).</summary>
     public int Following => _following.Count;
     public int Mismatched { get; private set; }

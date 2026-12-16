@@ -149,6 +149,26 @@ public class GizmoController
             _hovered = null;
             return false;
         }
+        // Hooked on the game, the gizmo shows where the game has the entity and takes no input.
+        if (Core.Live.LiveLink.Locked)
+        {
+            _surfaceDrag = null;
+            EndDrag();
+            _hovered = null;
+            _wasUsing = false;
+            ImGuizmo.SetDrawlist();
+            ImGuizmo.SetRect(viewportPos.X, viewportPos.Y, viewportSize.X, viewportSize.Y);
+            ImGuizmo.SetGizmoSizeClipSpace(Program.Settings.ToolsGizmoSize);
+            var lockedView = camera.GetView();
+            var lockedProjection = camera.GetProjection();
+            var shown = entity is EntityMoby { LiveWorld: { } live } ? live
+                : entity is EntityVolume shownVolume ? shownVolume.FillMatrix : entity.Transform.GetMatrix();
+            ImGuizmo.Enable(false);
+            ImGuizmo.Manipulate(ref lockedView, ref lockedProjection, CurrentOperation, CurrentMode, ref shown);
+            ImGuizmo.Enable(true);
+            _manipulatedThisFrame = false;
+            return false;
+        }
         if (!_wasUsing) _moonAxes = HoveredAxes();
         if (!_wasUsing && ImGuizmo.IsOver())
             _hovered ??= Core.Undo.UndoManager.Singleton.Begin([entity, .. others]);

@@ -9,11 +9,12 @@ internal static class EditMenuDraw
     internal static void UndoRedoMenuItems()
     {
         var undo = Core.Undo.UndoManager.Singleton;
-        if (ImGui.MenuItem(undo.UndoLabel is { } u ? LM.Get("GUI_MenuItem_UndoWhat", u) : LM.Get("GUI_MenuItem_Undo"), "CTRL+Z", false, undo.UndoLabel != null))
+        bool locked = Core.Live.LiveLink.Locked;
+        if (ImGui.MenuItem(undo.UndoLabel is { } u ? LM.Get("GUI_MenuItem_UndoWhat", u) : LM.Get("GUI_MenuItem_Undo"), "CTRL+Z", false, undo.UndoLabel != null && !locked))
             undo.Undo();
-        if (ImGui.MenuItem(undo.RedoLabel is { } r ? LM.Get("GUI_MenuItem_RedoWhat", r) : LM.Get("GUI_MenuItem_Redo"), "CTRL+Y", false, undo.RedoLabel != null))
+        if (ImGui.MenuItem(undo.RedoLabel is { } r ? LM.Get("GUI_MenuItem_RedoWhat", r) : LM.Get("GUI_MenuItem_Redo"), "CTRL+Y", false, undo.RedoLabel != null && !locked))
             undo.Redo();
-        if (ImGui.MenuItem(LM.Get("GUI_MenuItem_Delete"), "DEL", false, Core.Selection.SelectionManager.Singleton.Count > 0))
+        if (ImGui.MenuItem(LM.Get("GUI_MenuItem_Delete"), "DEL", false, Core.Selection.SelectionManager.Singleton.Count > 0 && !locked))
             Core.Placement.InstancePlacer.DeleteSelection();
         ImGui.Separator();
     }

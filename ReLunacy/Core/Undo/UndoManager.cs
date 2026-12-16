@@ -41,6 +41,12 @@ public sealed class UndoManager
     /// <summary>Adds a step whose two directions the caller provides; the redo history is dropped.</summary>
     public void Push(string label, Action undo, Action redo)
     {
+        // Hooked on the game, the level is read-only: an edit that got through is taken back.
+        if (Live.LiveLink.Locked)
+        {
+            undo();
+            return;
+        }
         _undo.Add(new Step(label, undo, redo));
         if (_undo.Count > Limit) _undo.RemoveAt(0);
         _redo.Clear();
@@ -49,7 +55,7 @@ public sealed class UndoManager
 
     public void Undo()
     {
-        if (_undo.Count == 0) return;
+        if (_undo.Count == 0 || Live.LiveLink.Locked) return;
         var step = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
         step.Undo();
@@ -59,7 +65,7 @@ public sealed class UndoManager
 
     public void Redo()
     {
-        if (_redo.Count == 0) return;
+        if (_redo.Count == 0 || Live.LiveLink.Locked) return;
         var step = _redo[^1];
         _redo.RemoveAt(_redo.Count - 1);
         step.Redo();
@@ -126,6 +132,11 @@ public sealed class UndoManager
             _committed = true;
             var changed = _targets.Where(t => t.Changed()).ToList();
             if (changed.Count == 0) return;
+            if (Live.LiveLink.Locked)
+            {
+                foreach (var target in changed) target.Restore(target.Before);
+                return;
+            }
             var after = changed.Select(t => t.Capture()).ToList();
             var before = changed.Select(t => t.Before).ToList();
             owner.Push(label,
