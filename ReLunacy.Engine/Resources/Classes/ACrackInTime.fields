@@ -1762,10 +1762,13 @@ class 0x56A Breakable : 0x569
     [0x1FA, u16, runtime] Previous break state = "";
     [0x200, float, runtime] Break state start = "Game time the break state began.";
     [0x208, bool32] Strong break = "Pieces fly further on some hits.";
-    [0x220, Moby, runtime] Best facing Moby = "Of the Mobys checked this frame, the one most in line with its direction.";
-    [0x224, float, runtime] Best facing = "How in line that Moby is (dot product, 1 = straight on); -2 when none.";
-    [0x228, bool, runtime] Found facing Moby = "";
-    [0x229, bool, runtime] Found facing Moby last frame = "";
+    [0x21C, float, runtime] Minimum facing = "How straight at it a Moby must head to count (dot product); 0.4.";
+    [0x220, Moby, runtime] Instigator = "The Moby heading most straight at it this frame; it breaks it and is credited with the damage.";
+    [0x224, float, runtime] Instigator facing = "How straight at it (dot product, 1 = head on); -2 when none.";
+    [0x228, bool, runtime] Instigator found = "";
+    [0x229, bool, runtime] Instigator found last frame = "";
+    [0x240, bool] Hero breaks on contact = "Ratchet or Clank heading into it breaks it outright.";
+    [0x241, bool] Mobys break on contact = "Any other Moby heading into it breaks it outright.";
     [0x230, float] Break force = "How hard the pieces fly.";
     [0x234, float] Piece lifetime = "Seconds the pieces stay; negative for the default.";
 }
