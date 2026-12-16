@@ -1768,7 +1768,8 @@ public sealed class AssetManager : IDisposable
         UpdateCapturedEntityTransform(moved);
     }
 
-    // Per Moby: which of its renderables (GetRenderablesForVk order) the captured scene holds, in capture order.
+    // Per Moby, and per other entity the capture skipped a renderable of (a mesh without geometry): which of its
+    // renderables (GetRenderablesForVk order) the captured scene holds, in capture order.
     private readonly Dictionary<Entity, List<int>> _capturedRenderables = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Shows and hides a Moby's bangles in the captured scene (<see cref="EntityMoby.IsRenderableShown"/>)
@@ -1785,10 +1786,19 @@ public sealed class AssetManager : IDisposable
         _vkTransformScratch.Clear();
         // The renderables carry the sphere drawn, which a Moby the live link follows moves with it.
         var sphere = moved.WorldBoundingSphere;
+        // Only the renderables the scene holds: the renderer drops the whole update when the counts differ.
+        _capturedRenderables.TryGetValue(moved, out var captured);
+        int renderable = -1, next = 0;
         foreach (var (_, _, world, renderableSphere) in moved.GetRenderablesForVk())
         {
-            _vkTransformScratch.Add(world);
+            renderable++;
             sphere = renderableSphere;
+            if (captured != null)
+            {
+                if (next >= captured.Count || captured[next] != renderable) continue;
+                next++;
+            }
+            _vkTransformScratch.Add(world);
         }
         SceneRenderer.UpdateEntityTransforms(moved, _vkTransformScratch, sphere);
     }
@@ -1820,11 +1830,20 @@ public sealed class AssetManager : IDisposable
         foreach (var entity in EntityManager.Singleton.AllRenderableEntities())
         {
             int renderable = -1;
+            List<int>? kept = entity is EntityMoby ? [] : null;
             foreach (var (mesh, material, world, sphere) in entity.GetRenderablesForVk())
             {
                 renderable++;
                 if (!VulkanSceneCapture.TryGet(mesh, out int gi))
+                {
+                    // Skipped: from here on the entity's captured instances no longer line up with its renderables.
+                    if (kept == null)
+                    {
+                        kept = [];
+                        for (int r = 0; r < renderable; r++) kept.Add(r);
+                    }
                     continue;
+                }
                 if (!geoRemap.TryGetValue(gi, out int geoSlot))
                 {
                     geoSlot = verts.Count;
@@ -1846,12 +1865,7 @@ public sealed class AssetManager : IDisposable
                     _ => -1f,
                 };
                 instances.Add((geoSlot, matSlot, world, sphere, entity, displayDistance, (uint)entity.ID));
-                if (entity is EntityMoby)
-                {
-                    if (!_capturedRenderables.TryGetValue(entity, out var captured))
-                        _capturedRenderables[entity] = captured = [];
-                    captured.Add(renderable);
-                }
+                kept?.Add(renderable);
 
                 if (entity is EntityMoby em && em.BaseMoby.Skeleton is { } skel)
                 {
@@ -1859,6 +1873,7 @@ public sealed class AssetManager : IDisposable
                     skinnedOwners.Add(entity);
                 }
             }
+            if (kept != null) _capturedRenderables[entity] = kept;
         }
 
         if (instances.Count == 0)

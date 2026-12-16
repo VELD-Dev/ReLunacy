@@ -9,7 +9,8 @@ namespace ReLunacy.Engine.Live;
 /// <param name="Object">PS3 address of its update object (Moby +0x40): the class's settings, used in place.</param>
 /// <param name="Class">The update object's class number (object +4); 0 without one.</param>
 /// <param name="World">Scale (+0xD0) times the Moby's matrix (+0x00, rows 0-2 rotation, row 3 position).</param>
-/// <param name="Flags">Moby +0x64: bit 0 set by Moby_Hide, bit 2 by Moby_Activate.</param>
+/// <param name="Flags">Moby +0x64: bit 0 set by Moby_Hide, bit 2 by Moby_Activate. Bit 0 is set on most drawn Mobys, so
+/// it does not mean hidden.</param>
 /// <param name="Bangles">Moby +0x118: bit n shows file bangle n. Set from the class and instance masks at spawn, then
 /// by scripts (bangle_on/off, 0x228334/0x228274) and class code.</param>
 /// <param name="BangleSet">Moby +0x170: the bangle set drawn (instance record +0x32).</param>
@@ -17,7 +18,6 @@ public readonly record struct LiveMoby(int Index, uint Handle, uint Address, uin
     float Scale, uint Flags, ulong Bangles, byte BangleSet)
 {
     public Vector3 Position => World.Translation;
-    public bool Hidden => (Flags & 1) != 0;
 }
 
 /// <summary>What one poll read.</summary>

@@ -122,10 +122,9 @@ public sealed class LiveLink
 
     private void Follow(EntityMoby moby, LiveMoby live, AssetManager? assets)
     {
-        bool bangles = moby.LiveBangles != live.Bangles || moby.LiveHidden != live.Hidden || !_following.Contains(moby);
+        bool bangles = moby.LiveBangles != live.Bangles || !_following.Contains(moby);
         moby.LiveWorld = live.World;
         moby.LiveBangles = live.Bangles;
-        moby.LiveHidden = live.Hidden;
         _following.Add(moby);
         _live[moby] = live;
         assets?.UpdateEntityTransforms(moby);
@@ -136,7 +135,6 @@ public sealed class LiveLink
     {
         moby.LiveWorld = null;
         moby.LiveBangles = null;
-        moby.LiveHidden = false;
         _following.Remove(moby);
         _live.Remove(moby);
         assets?.UpdateEntityTransforms(moby);

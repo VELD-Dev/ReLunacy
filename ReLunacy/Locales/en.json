@@ -1552,7 +1552,6 @@
         "GUI_Live_NotFollowed": "Not in the running game.",
         "GUI_Live_Position": "Position {0}",
         "GUI_Live_Bangles": "Bangles {0} (level {1})",
-        "GUI_Live_Hidden": "Hidden by the game",
         "GUI_Live_Undocumented": "Undocumented",
         "GUI_Live_ChangingOnly": "Changed in game",
         "GUI_Live_ChangingOnlyHint": "Only words the game changed since you selected this Moby.",

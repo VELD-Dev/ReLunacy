@@ -25,7 +25,6 @@ public partial class PropertyInspectorFrame
         var p = live.Position;
         ImGui.TextUnformatted(LM.Get("GUI_Live_Position", $"{p.X:0.###}, {p.Y:0.###}, {p.Z:0.###}"));
         ImGui.TextUnformatted(LM.Get("GUI_Live_Bangles", $"{live.Bangles:X16}", $"{moby.Bangles:X16}"));
-        if (live.Hidden) ImGui.TextDisabled(LM.Get("GUI_Live_Hidden"));
         ImGui.TextDisabled($"0x{live.Handle:X8}  Moby 0x{live.Address:X8}  object 0x{live.Object:X8}");
 
         if (live.Object == 0 || moby.Settings.Length < 4) return;

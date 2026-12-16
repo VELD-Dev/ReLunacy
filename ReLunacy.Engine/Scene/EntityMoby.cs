@@ -63,8 +63,6 @@ public class EntityMoby : Entity
     /// <summary>The running game's bangle mask (Moby +0x118) while the live link follows this Moby; render-only,
     /// never saved. Null shows <see cref="Bangles"/>.</summary>
     public ulong? LiveBangles { get; set; }
-    /// <summary>The running game hides this Moby (Moby +0x64 bit 0); render-only.</summary>
-    public bool LiveHidden { get; set; }
 
     /// <summary>Whether file bangle <paramref name="index"/> is drawn: a bit of the live mask while live, else of
     /// <see cref="Bangles"/>. Bangles past bit 63, or of unknown index, are always drawn.</summary>
@@ -77,7 +75,6 @@ public class EntityMoby : Entity
     /// <summary>Whether renderable <paramref name="index"/> (GetRenderablesForVk order) is drawn.</summary>
     public bool IsRenderableShown(int index)
     {
-        if (LiveHidden) return false;
         EnsureRenderables();
         return index < 0 || index >= _renderableBangles.Count || IsBangleShown(_renderableBangles[index]);
     }
