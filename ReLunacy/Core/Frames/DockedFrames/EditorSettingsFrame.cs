@@ -50,6 +50,9 @@ internal class EditorSettingsFrame : Frame
                 ImGui.Checkbox(LM.Get("GUI_Frame_EditorSettings_FXAA"), ref Program.Settings.EnableFxaa);
                 ImGui.SameLine();
                 ImGuiPlus.HelpMarker(LM.Get("GUI_Frame_EditorSettings_FXAAHelp"));
+                ImGui.Checkbox(LM.Get("GUI_Frame_EditorSettings_PlayDefaultAnimations"), ref Program.Settings.PlayDefaultAnimations);
+                ImGui.SameLine();
+                ImGuiPlus.HelpMarker(LM.Get("GUI_Frame_EditorSettings_PlayDefaultAnimationsHelp"));
                 var window = LunaWindow.Instance;
                 var currentMsaa = window.RequestedMsaaSampleCount;
                 if (ImGui.BeginCombo(LM.Get("GUI_Frame_EditorSettings_MSAALevel"), MsaaOptions[(int)currentMsaa]))

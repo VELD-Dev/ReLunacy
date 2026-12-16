@@ -117,7 +117,7 @@ public sealed class LiveLink
             var live = snap.Find(moby.Group, moby.LayerIndex);
             bool same = live is { } l && moby.Settings.Length >= 4 && BinaryPrimitives.ReadUInt32BigEndian(moby.Settings) == l.Class;
             if (live != null && !same) mismatched++;
-            if (same) Follow(moby, live!.Value, assets);
+            if (same) Follow(moby, live!.Value, snap.Animations.TryGetValue(live!.Value.Handle, out var animation) ? animation : null, assets);
             else if (_following.Contains(moby)) Release(moby, assets);
         }
         Mismatched = mismatched;
@@ -135,8 +135,9 @@ public sealed class LiveLink
         Session?.SetWanted(wanted);
     }
 
-    private void Follow(EntityMoby moby, LiveMoby live, AssetManager? assets)
+    private void Follow(EntityMoby moby, LiveMoby live, LiveAnimation? animation, AssetManager? assets)
     {
+        MobyAnimations.ApplyLive(moby, animation);
         bool bangles = moby.LiveBangles != live.Bangles || !_following.Contains(moby);
         moby.LiveWorld = live.World;
         moby.LiveBangles = live.Bangles;
@@ -148,6 +149,7 @@ public sealed class LiveLink
 
     private void Release(EntityMoby moby, AssetManager? assets)
     {
+        MobyAnimations.ReleaseLive(moby, assets);
         moby.LiveWorld = null;
         moby.LiveBangles = null;
         _following.Remove(moby);

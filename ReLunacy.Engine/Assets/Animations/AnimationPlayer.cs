@@ -55,6 +55,15 @@ public sealed class AnimationPlayer
         LastRootTransform = null;
     }
 
+    /// <summary>Moves to a fractional frame, wrapped into the clip.</summary>
+    public void SeekToFrame(float frame)
+    {
+        if (Clip is null || Clip.FrameRate <= 0f || Clip.NumFrames <= 0) { Time = 0f; return; }
+        frame %= Clip.NumFrames;
+        if (frame < 0f) frame += Clip.NumFrames;
+        Time = frame / Clip.FrameRate;
+    }
+
     public void SeekToFrame(int frame)
     {
         if (Clip is null || Clip.FrameRate <= 0f || Clip.NumFrames <= 0) { Time = 0f; return; }

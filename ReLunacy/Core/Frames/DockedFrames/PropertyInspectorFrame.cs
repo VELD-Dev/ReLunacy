@@ -1,3 +1,4 @@
+using ReLunacy.Engine.Assets.Animations;
 using ReLunacy.Engine.Assets.LevelElements;
 using System.Numerics;
 using ReLunacy.Engine.Assets.Interfaces;
@@ -471,6 +472,18 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
         }
 
         var player = moby.AnimationPlayer;
+        bool live = Core.Live.MobyAnimations.IsLive(moby);
+        if (live)
+        {
+            ImGui.TextDisabled(LM.Get("GUI_Frame_InstanceInspector_Animation_Live"));
+            ImGui.BeginDisabled();
+        }
+        try { RenderAnimationControls(moby, player, clips); }
+        finally { if (live) ImGui.EndDisabled(); }
+    }
+
+    private static void RenderAnimationControls(EntityMoby moby, AnimationPlayer player, IReadOnlyList<AnimationClip> clips)
+    {
         string preview = player.Clip?.Name ?? LM.Get("GUI_Frame_InstanceInspector_Animation_NoneSelected");
         ImGui.SetNextItemWidth(-1f);
         if (ImGui.BeginCombo("##anim_clip", preview))
@@ -484,6 +497,7 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
                 if (ImGui.Selectable($"{clips[i].Name}##anim_{i}", ReferenceEquals(player.Clip, clips[i])))
                 {
                     bool wasPlaying = player.IsPlaying;
+                    Core.Live.MobyAnimations.TakenByUser(moby);
                     player.SetClip(clips[i]);
                     if (wasPlaying) player.Play();
                 }
@@ -503,6 +517,7 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
         {
             if (ImGui.Button(LM.Get("GUI_Frame_InstanceInspector_Animation_Play")))
             {
+                Core.Live.MobyAnimations.TakenByUser(moby);
                 player.Play();
                 if (!EntityManager.Singleton.PlayingMobyAnimations.Contains(moby))
                     EntityManager.Singleton.PlayingMobyAnimations.Add(moby);
@@ -510,11 +525,13 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
         }
         else if (ImGui.Button(LM.Get("GUI_Frame_InstanceInspector_Animation_Pause")))
         {
+            Core.Live.MobyAnimations.TakenByUser(moby);
             player.Pause();
         }
         ImGui.SameLine();
         if (ImGui.Button(LM.Get("GUI_Frame_InstanceInspector_Animation_Stop")))
         {
+            Core.Live.MobyAnimations.TakenByUser(moby);
             player.Stop();
             EntityManager.Singleton.PlayingMobyAnimations.Remove(moby);
             Core.LunaWindow.Instance.AssetManager?.SceneRenderer?.ClearAnimatedInstance(moby);
@@ -522,7 +539,10 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
         ImGui.SameLine();
         bool loop = player.Loop;
         if (ImGui.Checkbox(LM.Get("GUI_Frame_InstanceInspector_Animation_Loop"), ref loop))
+        {
+            Core.Live.MobyAnimations.TakenByUser(moby);
             player.Loop = loop;
+        }
     }
 
     private static void OpenMobyInAssetViewer(ulong mobyId)

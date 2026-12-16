@@ -20,6 +20,13 @@ public readonly record struct LiveMoby(int Index, uint Handle, uint Address, uin
     public Vector3 Position => World.Translation;
 }
 
+/// <summary>The animation a live Moby plays: its clip (an F000 record of the Moby's animset) and how far into it.</summary>
+/// <param name="Name">The clip's name.</param>
+/// <param name="LocalIndex">The clip's index in its animset (F000 +0x00).</param>
+/// <param name="Frames">The clip's frame count (F000 +0x06).</param>
+/// <param name="Frame">The current frame, fractional.</param>
+public readonly record struct LiveAnimation(string Name, int LocalIndex, int Frames, float Frame);
+
 /// <summary>What one poll read.</summary>
 public sealed class LiveSnapshot
 {
@@ -29,6 +36,8 @@ public sealed class LiveSnapshot
     public required IReadOnlyDictionary<uint, LiveMoby> ByHandle { get; init; }
     /// <summary>Live handles of the wanted layers' Mobys, by index in the layer (0 = none).</summary>
     public required IReadOnlyDictionary<ushort, uint[]> LayerMobys { get; init; }
+    /// <summary>What the wanted layers' Mobys play, by handle; absent when nothing plays.</summary>
+    public required IReadOnlyDictionary<uint, LiveAnimation> Animations { get; init; }
 
     /// <summary>The live Moby a level instance became: its gameplay layer and index in that layer.</summary>
     public LiveMoby? Find(ushort layer, int index) =>
@@ -57,6 +66,9 @@ public sealed class LiveSession : IDisposable
     private readonly Thread _thread;
     private readonly CancellationTokenSource _stop = new();
     private long _sequence;
+    /// <summary>Clip records already read, by PS3 address: name, local index, frame count. Cleared on a level change.</summary>
+    private readonly Dictionary<uint, (string Name, int Index, int Frames)> _clips = [];
+    private uint _clipsLevel = uint.MaxValue;
 
     private LiveSession(LiveProfile profile, Rpcs3Memory memory)
     {
@@ -149,11 +161,55 @@ public sealed class LiveSession : IDisposable
             }
         }
 
+        if (level != _clipsLevel) { _clips.Clear(); _clipsLevel = level; }
+        var animations = new Dictionary<uint, LiveAnimation>();
+        foreach (var handles in layers.Values)
+            foreach (uint handle in handles)
+                if (byHandle.TryGetValue(handle, out var moby) && Animation(mem, moby.Address) is { } animation)
+                    animations[handle] = animation;
+
         return new LiveSnapshot
         {
             Sequence = Interlocked.Increment(ref _sequence), Level = level, Mobys = mobys, ByHandle = byHandle,
-            LayerMobys = layers,
+            LayerMobys = layers, Animations = animations,
         };
+    }
+
+    /// <summary>The clip on the Moby's main track. Static analysis of the EBOOT, checked on the running game 2026-12-16:
+    /// Moby +0x94 is its animation player; 0x56FB54 finds the main track's slot (player +0x2E8 → +0x98 → +0xAC →
+    /// +0x44 → +0xA0, 0x2FFFF for none) and its node (*(player + slot * 8 + 0x1D0) + 0x98); 0x56AB14 puts the
+    /// sequence at node +0x00; the sequence's F000 record is at +0x40 (0x56C354 tests its flags there). Node +0x2B8
+    /// is the current frame.</summary>
+    private LiveAnimation? Animation(Rpcs3Memory mem, uint moby)
+    {
+        var word = new byte[4];
+        uint U(uint address) => address != 0 && mem.TryRead(address, word) ? BinaryPrimitives.ReadUInt32BigEndian(word) : 0;
+
+        uint player = U(moby + 0x94);
+        uint main = U(player + 0x2E8);
+        if (main == 0) return null;
+        uint slot = U(U(U(U(main + 0x98) + 0xAC) + 0x44) + 0xA0);
+        if (slot == 0x2FFFF) return null;
+        uint node = U(U(player + (slot & 0xFFFF) * 8 + 0x1D0) + 0x98);
+        uint record = U(U(node) + 0x40);
+        if (record == 0) return null;
+
+        if (!_clips.TryGetValue(record, out var clip))
+        {
+            if (mem.TryRead(record, 0x0C) is not { } head) return null;
+            uint name = BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(8));
+            string text = string.Empty;
+            if (name != 0 && mem.TryRead(name, 64) is { } bytes)
+            {
+                int end = Array.IndexOf(bytes, (byte)0);
+                text = System.Text.Encoding.ASCII.GetString(bytes, 0, end < 0 ? bytes.Length : end);
+            }
+            clip = (text, BinaryPrimitives.ReadUInt16BigEndian(head), BinaryPrimitives.ReadUInt16BigEndian(head.AsSpan(6)));
+            _clips[record] = clip;
+        }
+        if (!mem.TryRead(node + 0x2B8, word)) return null;
+        float frame = BinaryPrimitives.ReadSingleBigEndian(word);
+        return new LiveAnimation(clip.Name, clip.Index, clip.Frames, float.IsFinite(frame) ? frame : 0f);
     }
 
     /// <summary>LayerTable_LookupHandle (0x61BA50) for every index of one layer and kind: the layer's id by its slot,

@@ -915,6 +915,7 @@ public class View3D : DockedFrame
                             Core.LunaWindow.Instance.AssetManager?.UpdateEntityTransforms(other);
 
                 Core.Live.LiveLink.Singleton.Update(Core.LunaWindow.Instance.AssetManager);
+                Core.Live.MobyAnimations.Update(Core.LunaWindow.Instance.AssetManager);
                 UpdateAnimatedMobys(deltaTime, vkStage);
                 UpdateBoundingSphereOverlay();
 
@@ -1083,18 +1084,32 @@ public class View3D : DockedFrame
     }
 
     /// <summary>Advances every currently-playing moby's AnimationPlayer and pushes its sampled pose
-    /// into the GPU bone palette (see VulkanRenderer.TrySetAnimatedInstance). Membership in
-    /// PlayingMobyAnimations is owned entirely by the Property Inspector's Play/Stop buttons - a
+    /// into the GPU bone palette (see VulkanRenderer.TrySetAnimatedInstance). The Property Inspector's
+    /// Play/Stop buttons and MobyAnimations (default and live clips) fill PlayingMobyAnimations - a
     /// paused or naturally-finished clip stays in the list and keeps rendering its frozen pose rather
-    /// than snapping back to bind pose; only an explicit Stop clears it.</summary>
+    /// than snapping back to bind pose; only an explicit Stop clears it. A clip that cannot be posed
+    /// leaves the list.</summary>
     private void UpdateAnimatedMobys(double deltaTime, Engine.Rendering.Vulkan.VulkanRenderer vkStage)
     {
-        foreach (var moby in EntityManager.Singleton.PlayingMobyAnimations)
+        var playing = EntityManager.Singleton.PlayingMobyAnimations;
+        for (int i = playing.Count - 1; i >= 0; i--)
         {
+            var moby = playing[i];
             if (moby.BaseMoby.Skeleton is not { } skeleton) continue;
             var player = moby.AnimationPlayer;
             player.Update((float)deltaTime);
-            vkStage.TrySetAnimatedInstance(moby, player.SamplePose(skeleton));
+            try
+            {
+                var pose = Core.Live.MobyAnimations.CachedPose(moby, skeleton) ?? player.SamplePose(skeleton);
+                vkStage.TrySetAnimatedInstance(moby, pose);
+            }
+            catch (InvalidDataException e)
+            {
+                LunaLog.LogDebug($"Animation '{player.Clip?.Name}' of {moby.Name} cannot be posed: {e.Message}");
+                player.Stop();
+                playing.RemoveAt(i);
+                vkStage.ClearAnimatedInstance(moby);
+            }
         }
     }
 
