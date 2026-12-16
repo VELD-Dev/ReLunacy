@@ -862,10 +862,28 @@ class 0x290 StationaryLaser : 0x47
 
 class 0x291 BreakableCrateBase : 0x56A
 {
+    [0x268, u32, runtime] Point count = "Points in its point list (up to 4, 0x90 bytes each from +0x270). A crate has one; the game picks the nearest point to a position.";
+    [0x2A0, float, runtime] Point position X = "Position part of the first point's matrix.";
+    [0x2A4, float, runtime] Point position Y = "";
+    [0x2A8, float, runtime] Point position Z = "";
+    [0x2C0, float, runtime] Point vector X = "";
+    [0x2C4, float, runtime] Point vector Y = "";
+    [0x2C8, float, runtime] Point vector Z = "";
+    [0x2CC, float, runtime] Point vector W = "";
+    [0x2E0, u32, runtime] Point kind = "3 for a crate.";
+    [0x2EC, u32, runtime] Point sides = "Which sides of the point count.";
+    [0x2F0, bool, runtime] Point enabled = "";
+    [0x550, u32, runtime] Hit query = "";
+    [0x554, float, runtime] Fall limit = "20 below its start height; falling past it removes the crate.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x558, float, runtime] Timer 1 = "Counts down to zero.";
     [0x55C, float, runtime] Timer 2 = "Counts down to zero.";
-    [0x570, component(0x10), runtime] Vector = "A vector it works with.";
+    [0x560, s32, runtime] Gravity well = "The gravity well it is in, from its start position; -1 for normal gravity. Every 5 frames it is pulled toward it at 15.";
+    [0x570, float, runtime] Physics position X = "Its physics body's position last frame; moving more than 2 units plays the knock sound (0xDD).";
+    [0x574, float, runtime] Physics position Y = "";
+    [0x578, float, runtime] Physics position Z = "";
+    [0x57C, float, runtime] Physics position W = "The 4th float of the same vector.";
+    [0x584, float, runtime] Slowed time = "Seconds it has been slowed down (time scale under 1), on one level only.";
 }
 
 class 0x292 BreakableBombCrate : 0x291
@@ -1727,6 +1745,10 @@ class 0x569 Damageable : 0x47
     [0x5C, SpawnRule] Spawn rule = "Whether the object is there, given the state of its level segment.";
     [0x60, component(0x24)] Reward = "What breaking it pays. Set by the game for each crate type.";
     [0x84, float, runtime] Lifetime ? = "";
+    [0x1A0, u16, runtime] Health state = "1 while it has health, 2 once it runs out.";
+    [0x1A2, u16, runtime] Previous health state = "";
+    [0x1A4, float, runtime] Previous health state time = "Seconds it spent in the previous state.";
+    [0x1A8, float, runtime] Health state start = "Game time the state began.";
     [0x1B4, ref] = "";
     [0x1B8, ref] = "";
     [0x1E0, u32] Health type = "";
@@ -1736,7 +1758,14 @@ class 0x569 Damageable : 0x47
 
 class 0x56A Breakable : 0x569
 {
+    [0x1F8, u16, runtime] Break state = "0 whole, 1 hit, 2 breaking, 3 or 4 broken.";
+    [0x1FA, u16, runtime] Previous break state = "";
+    [0x200, float, runtime] Break state start = "Game time the break state began.";
     [0x208, bool32] Strong break = "Pieces fly further on some hits.";
+    [0x220, Moby, runtime] Best facing Moby = "Of the Mobys checked this frame, the one most in line with its direction.";
+    [0x224, float, runtime] Best facing = "How in line that Moby is (dot product, 1 = straight on); -2 when none.";
+    [0x228, bool, runtime] Found facing Moby = "";
+    [0x229, bool, runtime] Found facing Moby last frame = "";
     [0x230, float] Break force = "How hard the pieces fly.";
     [0x234, float] Piece lifetime = "Seconds the pieces stay; negative for the default.";
 }
