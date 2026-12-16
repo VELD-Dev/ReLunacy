@@ -106,6 +106,7 @@ class 0x47 MobyBaseUpdate : 0x6
     [0x54, u32] = "0xFFFF in every file: a run-time slot.";
     [0x59, bool] Start deactivated = "The object is hidden and idle until a script activates it.";
     [0x5A, u8, runtime] Initialised = "";
+    [0x5C, u32] = "Something related to state ?";
 }
 
 class 0x4D PlatformGrappleBase : 0x47
@@ -122,6 +123,25 @@ class 0x4F PlatformGrappleCatapult : 0x4D
 
 class 0x52 : 0x47
 {
+    [0x60, float, runtime] Health = "Current health; it dies below 1.";
+    [0x64, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x68, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x6C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x70, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x74, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x78, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x9C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xA0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0xF0, float, runtime] Last hit damage = "";
+    [0xF4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0xF8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x120, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x124, float, runtime] Last hit Y = "";
+    [0x128, float, runtime] Last hit Z = "";
+    [0x140, float, runtime] Last hit direction X = "";
+    [0x144, float, runtime] Last hit direction Y = "";
+    [0x148, float, runtime] Last hit direction Z = "";
+    [0x150, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x174, float, runtime] Timer = "Counts down to zero.";
 }
@@ -202,19 +222,36 @@ class 0xF6 HeroCharacter : 0xE5
     [0x1202, bool] = "Used by the script function ratchet_arm_nefarious_disguise.";
     [0x1203, bool] = "Used by the script function ratchet_arm_nefarious_disguise.";
     [0x17E0, bool] = "Used by the script function ratchet_deactivate_nefarious_disguise.";
-    [0x17F0, float] HP = "Current health.";
-    [0x17F4, float] Max HP = "Maximum health.";
-    [0x1800, u32] = "Used by the script function ratchet_deactivate_nefarious_disguise.";
+    [0x17F0, float, runtime] Health = "Current health; it dies below 1.";
+    [0x17F4, float, runtime] Max HP = "Ratchet's comes from his health level.";
+    [0x17F8, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x17FC, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x1800, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.\nUsed by the script function ratchet_deactivate_nefarious_disguise.";
+    [0x1804, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x1808, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x182C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x1830, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x1880, float, runtime] Last hit damage = "";
+    [0x1884, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x1888, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x18B0, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x18B4, float, runtime] Last hit Y = "";
+    [0x18B8, float, runtime] Last hit Z = "";
+    [0x18D0, float, runtime] Last hit direction X = "";
+    [0x18D4, float, runtime] Last hit direction Y = "";
+    [0x18D8, float, runtime] Last hit direction Z = "";
+    [0x18E0, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x1908, u32] = "Used by the script functions hero_has_object, hero_add_object, hero_get_num_objects.";
 }
 
 class 0xF7 Ratchet : 0xF6
 {
+    [0x1AA9, u8, runtime] Health level = "Picks Max HP from the game's health table.";
     [0x2510, u32] = "Used by the script functions is_hoverbooting, is_hoverboot_thrusting, ratchet_deactivate_nefarious_disguise.";
     [0x2631, bool] = "Used by the script function ratchet_deactivate_nefarious_disguise.";
     [0x2754, float] Glide pitch = "Used by the script functions set_glide_pitch, reset_glide_pitch.";
     [0x2761, bool] Underwater FX = "Assumed because used by the script function hero_force_underwater_fx.";
-    [0x28FC, float, runtime] HP last frame = "Health on the previous frame; the game compares it to HP to detect a change.";
+    [0x28FC, float, runtime] Health last frame = "Health on the previous frame; the game compares the two to detect a change.";
     [0x291C, u32] = "Used by the script functions set_force_thrust, set_hoverboots, hero_force_idle_on_rail.";
     [0x2920, u32] = "Used by the script functions ratchet_deactivate_nefarious_disguise, ratchet_arm_nefarious_disguise.";
     [0x2938, Pod] Lawrence hologram pod = "Used by the script function ratchet_set_lawrence_hologram_pod.";
@@ -361,8 +398,25 @@ class 0x160 CharacterBase : 0x47
     [0xD8, float] Outer awareness = "Used by the script function enemy_set_outer_awareness.";
     [0x13C, Area] = "Used by the script functions zoni_path_follow, ally_followpathhover, ally_gotopointhover.";
     [0x184, float] Time = "Time since the NPC has started animating ?";
-    [0x1A0, float] = "Used by the script function hydra_tank_kill.";
-    [0x1A4, float] = "Used by the script function hydra_tank_kill.";
+    [0x1A0, float, runtime] Health = "Current health; it dies below 1.\nUsed by the script function hydra_tank_kill.";
+    [0x1A4, float, runtime] Max HP = "Health it starts with; heals stop here.\nUsed by the script function hydra_tank_kill.";
+    [0x1A8, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x1AC, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x1B0, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x1B4, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x1B8, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x1DC, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x1E0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x230, float, runtime] Last hit damage = "";
+    [0x234, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x238, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x260, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x264, float, runtime] Last hit Y = "";
+    [0x268, float, runtime] Last hit Z = "";
+    [0x280, float, runtime] Last hit direction X = "";
+    [0x284, float, runtime] Last hit direction Y = "";
+    [0x288, float, runtime] Last hit direction Z = "";
+    [0x290, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x29C, u32] = "Used by the script function set_anim_modifier.";
     [0x2A0, u32] = "Used by the script function hydra_tank_kill.";
     [0x2B8, u32] = "Used by the script function hydra_tank_kill.";
@@ -606,9 +660,25 @@ class 0x21D PlatformBuoyant : 0x201
 
 class 0x220 VendorBase : 0x47
 {
-    [0xC0, float] Open range = "";
-    [0xC4, float] Close range = "";
-    [0xC8, float] = "";
+    [0xC0, float, runtime] Health = "10000, refilled from Max HP every frame: vendors cannot be killed.";
+    [0xC4, float, runtime] Max HP = "10000.";
+    [0xC8, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0xCC, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0xD0, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0xD4, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0xD8, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0xFC, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x100, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x150, float, runtime] Last hit damage = "";
+    [0x154, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x158, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x180, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x184, float, runtime] Last hit Y = "";
+    [0x188, float, runtime] Last hit Z = "";
+    [0x1A0, float, runtime] Last hit direction X = "";
+    [0x1A4, float, runtime] Last hit direction Y = "";
+    [0x1A8, float, runtime] Last hit direction Z = "";
+    [0x1B0, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x1C0, component(0x98)] Prompt = "The prompt shown near the object.";
     [0x1F8, float, runtime] Prompt input axis 4 = "The prompt's copy of the hero's input (from +0x1C8: held, pressed, released buttons, then analog axes), read while it listens.";
     [0x1FC, float, runtime] Prompt input axis 5 = "";
@@ -658,9 +728,25 @@ class 0x22E CamArgFixedZoom : 0xD1
 
 class 0x238 SpaceObjectBase : 0x47
 {
-    [0x60, float] = "";
-    [0x64, float] = "";
-    [0x68, float] = "";
+    [0x60, float, runtime] Health = "Current health; it dies below 1.";
+    [0x64, float, runtime] Max HP = "From its class config.";
+    [0x68, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x6C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x70, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x74, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x78, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x9C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xA0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0xF0, float, runtime] Last hit damage = "";
+    [0xF4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0xF8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x120, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x124, float, runtime] Last hit Y = "";
+    [0x128, float, runtime] Last hit Z = "";
+    [0x140, float, runtime] Last hit direction X = "";
+    [0x144, float, runtime] Last hit direction Y = "";
+    [0x148, float, runtime] Last hit direction Z = "";
+    [0x150, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x470, bool] = "Used by the script function space_make_attacker.";
     [0x490, u32] = "";
     [0x4A0, u32] = "";
@@ -811,6 +897,10 @@ class 0x28F AphelionShipHero : 0xE5
     [0x105, u8, runtime] Prompt enabled = "";
     [0x106, u8, runtime] Prompt showing = "";
     [0x107, u8, runtime] Prompt button state = "";
+    [0x180, float, runtime] Forward X = "normalized vector";
+    [0x184, float, runtime] Forward Y = "";
+    [0x188, float, runtime] Forward Z = "";
+    [0x18C, float, runtime] Forward W = "";
     [0x420, Moby] Pilot = "Ratchet.";
     [0x424, Controller] Camera controller = "A camera controller (scene_sat_cam, sectors with satellites).";
     [0x1690, u32] = "Used by the script function space_land_ship.";
@@ -825,25 +915,48 @@ class 0x28F AphelionShipHero : 0xE5
     [0x173C, float] = "Used by the script function space_land_ship.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x1750, component(0x10), runtime] Vector = "A vector it works with.";
-    [0x1760, float] = "Used by the script function space_land_ship.";
-    [0x1764, float] = "Used by the script function space_land_ship.";
-    [0x1768, float] = "Used by the script function space_land_ship.";
+    [0x1760, float, runtime] Landing X = "Position of the moon it last landed on.";
+    [0x1764, float, runtime] Landing Y = "";
+    [0x1768, float, runtime] Landing Z = "";
     [0x176C, float] = "Used by the script function space_land_ship.";
     [0x17C0, u32] = "Used by the script function space_land_ship.";
-    [0x1830, u32] = "Used by the script function space_land_ship.";
-    [0x1840, u32] = "Used by the script function space_land_ship.";
-    [0x186C, float] = "Used by the script function space_land_ship.";
+    [0x1830, float, runtime] Health = "The shield. Below 25 a warning plays; landed, it refills toward Max HP.";
+    [0x1834, float, runtime] Max HP = "Set from the shield upgrade level by space_set_shield_level, which also refills Health.";
+    [0x1838, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x183C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x1840, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches. Landing sets 4: it cannot be hurt while landed.";
+    [0x1844, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x1848, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x184C, float] = "";
+    [0x1850, float] = "";
+    [0x1854, float] = "";
+    [0x186C, float, runtime] Invulnerable time = "Seconds left without taking damage; landing clears it.";
+    [0x1870, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x18C0, float, runtime] Last hit damage = "";
+    [0x18C4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x18C8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x18F0, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x18F4, float, runtime] Last hit Y = "";
+    [0x18F8, float, runtime] Last hit Z = "";
+    [0x1910, float, runtime] Last hit direction X = "";
+    [0x1914, float, runtime] Last hit direction Y = "";
+    [0x1918, float, runtime] Last hit direction Z = "";
+    [0x1920, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x1938, u32] = "Used by the script function space_land_ship.";
-    [0x1988, float] = "Used by the script function space_land_ship.";
+    [0x1944, float, runtime] Missile Countdown = "";
+    [0x1974, float, runtime] MoveInput X = "";
+    [0x1978, float, runtime] Move Input Y = "";
+    [0x1988, float, runtime] Last refill time = "Game time Health last refilled while landed.";
     [0x198C, float, runtime] Timer = "Counts down to zero.";
     [0x1990, float] = "Used by the script function space_land_ship.";
     [0x1994, float] = "Used by the script function space_land_ship.";
     [0x1998, float] = "Used by the script function space_land_ship.";
     [0x199C, float] = "Used by the script function space_land_ship.";
     [0x19BC, u32] = "Used by the script function space_land_ship.";
-    [0x19FE, bool] = "Used by the script function space_land_ship.";
+    [0x19F0, u32] Action Input = "";
+    [0x19FE, bool, runtime] Landed = "Set by space_land_ship: Health refills while it is set.";
     [0x1A02, bool] = "Used by the script function space_land_ship.";
-    [0x1A04, bool] = "Used by the script function space_land_ship.";
+    [0x1A04, u8, runtime] Animation state = "Index of the animation it plays; 7 landed.";
 }
 
 class 0x290 StationaryLaser : 0x47
@@ -1331,17 +1444,19 @@ class 0x412 : 0x201
 
 class 0x425 BoltCrankBase : 0x47
 {
+    [0x378, float, runtime] Crank Progress = "Between 0 and 1";
     [0x380, float] = "Used by the script function crank_reset.";
     [0x384, float] = "Used by the script function crank_reset.";
     [0x388, float] = "Used by the script function crank_reset.";
     [0x38C, float] = "Used by the script function crank_reset.";
-    [0x394, u32] = "Used by the script function crank_reset.";
+    [0x394, float, runtime] Propagated Value = "Value propagated to the affected moby\nUsed by the script function crank_reset.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x3A0, float, runtime] Timer = "Counts down to zero.";
-    [0x3A4, u32] = "Used by the script function crank_reset.";
-    [0x3C8, bool] = "Used by the script function crank_reset.";
+    [0x3A4, float, runtime] Crank Y Offset = "Used by the script function crank_reset.";
+    [0x3C8, bool, runtime] Being Cranked = "False if Ratchet is not currently cranking it\nUsed by the script function crank_reset.";
     [0x3C9, bool] = "Used by the script function crank_reset.";
     [0x3CA, bool] = "Used by the script function crank_reset.";
+    [0x3CB, bool, runtime] Reset Crank = "";
 }
 
 class 0x426 : 0x47
@@ -1386,6 +1501,25 @@ class 0x44C : 0x44B
 
 class 0x462 : 0x47
 {
+    [0x360, float, runtime] Health = "Current health; it dies below 1.";
+    [0x364, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x368, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x36C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x370, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x374, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x378, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x39C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x3A0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x3F0, float, runtime] Last hit damage = "";
+    [0x3F4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x3F8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x420, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x424, float, runtime] Last hit Y = "";
+    [0x428, float, runtime] Last hit Z = "";
+    [0x440, float, runtime] Last hit direction X = "";
+    [0x444, float, runtime] Last hit direction Y = "";
+    [0x448, float, runtime] Last hit direction Z = "";
+    [0x450, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x470, component(0x10), runtime] Vector 1 = "A vector it works with.";
     [0x480, component(0x10), runtime] Vector 2 = "A vector it works with.";
@@ -1563,6 +1697,25 @@ class 0x4E0 : 0x522
 {
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x1A0, float, runtime] Timer = "Counts down to zero.";
+    [0x4C0, float, runtime] Health = "Current health; it dies below 1.";
+    [0x4C4, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x4C8, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x4CC, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x4D0, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x4D4, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x4D8, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x4FC, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x500, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x550, float, runtime] Last hit damage = "";
+    [0x554, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x558, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x580, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x584, float, runtime] Last hit Y = "";
+    [0x588, float, runtime] Last hit Z = "";
+    [0x5A0, float, runtime] Last hit direction X = "";
+    [0x5A4, float, runtime] Last hit direction Y = "";
+    [0x5A8, float, runtime] Last hit direction Z = "";
+    [0x5B0, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
 }
 
 class 0x4E1 AgorianWarrior : 0x181
@@ -1585,6 +1738,25 @@ class 0x4EF : 0x148
 
 class 0x51C : 0x47
 {
+    [0x100, float, runtime] Health = "Current health; it dies below 1.";
+    [0x104, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x108, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x10C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x110, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x114, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x118, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x13C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x140, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x190, float, runtime] Last hit damage = "";
+    [0x194, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x198, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x1C0, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x1C4, float, runtime] Last hit Y = "";
+    [0x1C8, float, runtime] Last hit Z = "";
+    [0x1E0, float, runtime] Last hit direction X = "";
+    [0x1E4, float, runtime] Last hit direction Y = "";
+    [0x1E8, float, runtime] Last hit direction Z = "";
+    [0x1F0, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x250, component(0x10), runtime] Vector = "A vector it works with.";
 }
@@ -1635,12 +1807,19 @@ class 0x545 ConveyorBelt : 0x47
 
 class 0x548 Door : 0x47
 {
+    [0x60, float, runtime] = "8.491";
+    [0x64, float, runtime] = "13110.87";
+    [0x68, u32, runtime] = "0xE20F0000";
     [0x70, ref] = "";
+    [0xC0, float, runtime] Open Progress? = "Maybe used to sample the opening animation progress\nOr blending between anims ?";
+    [0xC4, u32, runtime] Flags too = "";
     [0xE8, Volume] Open volume = "Overrides any state provided by a child class.";
     [0xEC, Volume] Close volume = "Overrides any state provided by a child class.";
     [0xF0, Pod] Button groups open = "Pod of the buttons that open it.";
     [0xF4, Volume] = "";
     [0xFC, float] = "Used by the script functions door_force_open, door_force_closed, door_clear_force.";
+    [0x100, u32, runtime] Flags = "";
+    [0x104, u32, runtime] Flags again = "";
     [0x108, float] Speed-like value = "";
 }
 
@@ -1745,6 +1924,46 @@ class 0x569 Damageable : 0x47
     [0x5C, SpawnRule] Spawn rule = "Whether the object is there, given the state of its level segment.";
     [0x60, component(0x24)] Reward = "What breaking it pays. Set by the game for each crate type.";
     [0x84, float, runtime] Lifetime ? = "";
+    [0xA0, float, runtime] Health = "Current health; it dies below 1.";
+    [0xA4, float, runtime] Max HP = "Base health, or more.";
+    [0xA8, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0xAC, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0xB0, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0xB4, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0xB8, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0xDC, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xE0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0xF0, u32, runtime] = "Part of the last hit's record.";
+    [0xF4, u32, runtime] = "Part of the last hit's record.";
+    [0xF8, u32, runtime] = "Part of the last hit's record.";
+    [0xFC, u32, runtime] = "Part of the last hit's record.";
+    [0x100, u32, runtime] = "";
+    [0x104, u32, runtime] = "Part of the last hit's record.";
+    [0x108, u32, runtime] = "Part of the last hit's record.";
+    [0x10C, u32, runtime] = "Part of the last hit's record.";
+    [0x110, u32, runtime] = "Part of the last hit's record.";
+    [0x114, u32, runtime] = "Part of the last hit's record.";
+    [0x118, u32, runtime] = "Part of the last hit's record.";
+    [0x11C, u32, runtime] = "Part of the last hit's record.";
+    [0x120, u32, runtime] = "Part of the last hit's record.";
+    [0x124, u32, runtime] = "Part of the last hit's record.";
+    [0x12C, float, runtime] = "Part of the last hit's record.";
+    [0x130, float, runtime] Last hit damage = "Set a first time when getting hurt once";
+    [0x134, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x138, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x160, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x164, float, runtime] Last hit Y = "";
+    [0x168, float, runtime] Last hit Z = "";
+    [0x16C, float, runtime] = "Part of the last hit's record.";
+    [0x170, float, runtime] = "Part of the last hit's record.";
+    [0x174, u32, runtime] = "Part of the last hit's record.";
+    [0x178, float, runtime] = "Part of the last hit's record.";
+    [0x17C, u32, runtime] = "Part of the last hit's record.";
+    [0x180, float, runtime] Last hit direction X = "Changed when receiving damages";
+    [0x184, float, runtime] Last hit direction Y = "Changed when receiving damages";
+    [0x188, float, runtime] Last hit direction Z = "Changed when receiving damages";
+    [0x18C, u32, runtime] = "Part of the last hit's record.";
+    [0x190, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x1A0, u16, runtime] Health state = "1 while it has health, 2 once it runs out.";
     [0x1A2, u16, runtime] Previous health state = "";
     [0x1A4, float, runtime] Previous health state time = "Seconds it spent in the previous state.";
@@ -1752,7 +1971,7 @@ class 0x569 Damageable : 0x47
     [0x1B4, ref] = "";
     [0x1B8, ref] = "";
     [0x1E0, u32] Health type = "";
-    [0x1E4, float] Health = "";
+    [0x1E4, float] Base health = "Health and Max HP it starts with.";
     [0x1FC, u16] = "Used by the script functions fixable_is_fixed, fixable_is_broken.";
 }
 
@@ -1824,6 +2043,25 @@ class 0x577 HoverbootRampKickPad : 0x2B6
 
 class 0x586 : 0x148
 {
+    [0x120, float, runtime] Health = "Current health; it dies below 1.";
+    [0x124, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x128, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x12C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x130, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x134, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x138, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x15C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x160, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x1B0, float, runtime] Last hit damage = "";
+    [0x1B4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x1B8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x1E0, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x1E4, float, runtime] Last hit Y = "";
+    [0x1E8, float, runtime] Last hit Z = "";
+    [0x200, float, runtime] Last hit direction X = "";
+    [0x204, float, runtime] Last hit direction Y = "";
+    [0x208, float, runtime] Last hit direction Z = "";
+    [0x210, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x590, float, runtime] Timer 1 = "Counts down to zero.";
     [0x594, float, runtime] Timer 2 = "Counts down to zero.";
@@ -2007,6 +2245,25 @@ class 0x5E0 Fongoid : 0x187
 
 class 0x5E4 DropshipAAgorian : 0x3C8
 {
+    [0x120, float, runtime] Health = "Current health; it dies below 1.";
+    [0x124, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x128, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x12C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x130, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x134, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x138, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x15C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x160, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x1B0, float, runtime] Last hit damage = "";
+    [0x1B4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x1B8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x1E0, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x1E4, float, runtime] Last hit Y = "";
+    [0x1E8, float, runtime] Last hit Z = "";
+    [0x200, float, runtime] Last hit direction X = "";
+    [0x204, float, runtime] Last hit direction Y = "";
+    [0x208, float, runtime] Last hit direction Z = "";
+    [0x210, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x578, Pod] = "";
     [0x57C, Pod] = "";
     [0x580, Pod] = "";
@@ -2050,6 +2307,25 @@ class 0x5F1 : 0x154
 
 class 0x5F5 GeneralShip : 0x47
 {
+    [0x60, float, runtime] Health = "Current health; it dies below 1.";
+    [0x64, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x68, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x6C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x70, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x74, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x78, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x9C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xA0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0xF0, float, runtime] Last hit damage = "";
+    [0xF4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0xF8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x120, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x124, float, runtime] Last hit Y = "";
+    [0x128, float, runtime] Last hit Z = "";
+    [0x140, float, runtime] Last hit direction X = "";
+    [0x144, float, runtime] Last hit direction Y = "";
+    [0x148, float, runtime] Last hit direction Z = "";
+    [0x150, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x5CC, Area] = "";
     [0x5D8, Volume] = "";
     [0x5E0, Path] = "";
@@ -2071,6 +2347,25 @@ class 0x604 : 0x47
 
 class 0x607 : 0x47
 {
+    [0x510, float, runtime] Health = "Current health; it dies below 1.";
+    [0x514, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x518, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x51C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x520, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x524, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x528, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x54C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x550, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x5A0, float, runtime] Last hit damage = "";
+    [0x5A4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x5A8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x5D0, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x5D4, float, runtime] Last hit Y = "";
+    [0x5D8, float, runtime] Last hit Z = "";
+    [0x5F0, float, runtime] Last hit direction X = "";
+    [0x5F4, float, runtime] Last hit direction Y = "";
+    [0x5F8, float, runtime] Last hit direction Z = "";
+    [0x600, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x930, component(0x10), runtime] Vector = "A vector it works with.";
 }
@@ -2099,6 +2394,25 @@ class 0x611 : 0x148
 
 class 0x613 AgorianStrafer : 0x47
 {
+    [0x60, float, runtime] Health = "Current health; it dies below 1.";
+    [0x64, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x68, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x6C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x70, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x74, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x78, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x9C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xA0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0xF0, float, runtime] Last hit damage = "";
+    [0xF4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0xF8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x120, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x124, float, runtime] Last hit Y = "";
+    [0x128, float, runtime] Last hit Z = "";
+    [0x140, float, runtime] Last hit direction X = "";
+    [0x144, float, runtime] Last hit direction Y = "";
+    [0x148, float, runtime] Last hit direction Z = "";
+    [0x150, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x570, Path] = "";
     [0x574, Area] = "";
 }
@@ -2368,6 +2682,25 @@ class 0x683 NPCStateGotoPoint : 0x47
     [0x9C, u32] = "Used by the script function vx99_attack_path.";
     [0xA4, u32] = "Used by the script functions vx99_lower_turret, vx99_start_top_attack, vx99_start_turret_attack.";
     [0xA8, u32] = "Used by the script function vx99_pull_dome.";
+    [0x140, float, runtime] Health = "Current health; it dies below 1.";
+    [0x144, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x148, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x14C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x150, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x154, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x158, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x17C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x180, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x1D0, float, runtime] Last hit damage = "";
+    [0x1D4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x1D8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x200, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x204, float, runtime] Last hit Y = "";
+    [0x208, float, runtime] Last hit Z = "";
+    [0x220, float, runtime] Last hit direction X = "";
+    [0x224, float, runtime] Last hit direction Y = "";
+    [0x228, float, runtime] Last hit direction Z = "";
+    [0x230, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x400, u32] = "Used by the script function vx99_go_to_volume.";
     [0x404, u32] = "Used by the script function vx99_follow_path.";
     [0x410, float] = "Used by the script functions vx99_follow_path, vx99_go_to_volume.";
@@ -2460,15 +2793,38 @@ class 0x6B2 Terachnoid : 0x187
 
 class 0x6BD BlobSpawner : 0x47
 {
+    [0x70, float, runtime] Health = "Current health; it dies below 1.";
+    [0x74, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x78, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x7C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x80, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x84, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x88, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0xAC, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xB0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x100, float, runtime] Last hit damage = "";
+    [0x104, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x108, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x130, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x134, float, runtime] Last hit Y = "";
+    [0x138, float, runtime] Last hit Z = "";
+    [0x150, float, runtime] Last hit direction X = "";
+    [0x154, float, runtime] Last hit direction Y = "";
+    [0x158, float, runtime] Last hit direction Z = "";
+    [0x160, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     [0x50C, Pod] = "";
     [0x510, Pod] = "";
 }
 
 class 0x6C0 : 0x47
 {
+    [0x70, float, runtime] PosX = "";
+    [0x74, float, runtime] PosY = "";
+    [0x78, float, runtime] PosZ = "";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x80, component(0x10), runtime] Vector = "A vector it works with.";
     [0x94, float] Damage = "Damage it deals.";
+    [0x98, float, runtime] Lifespan remaining = "How many seconds before the projectile disappears";
 }
 
 class 0x6C7 SubconMiniQwark : 0x181
@@ -2713,6 +3069,25 @@ class 0x746 : 0x47
 
 class 0x747 : 0x47
 {
+    [0x550, float, runtime] Health = "Current health; it dies below 1.";
+    [0x554, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x558, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x55C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x560, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x564, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x568, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x58C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x590, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x5E0, float, runtime] Last hit damage = "";
+    [0x5E4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x5E8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x610, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x614, float, runtime] Last hit Y = "";
+    [0x618, float, runtime] Last hit Z = "";
+    [0x630, float, runtime] Last hit direction X = "";
+    [0x634, float, runtime] Last hit direction Y = "";
+    [0x638, float, runtime] Last hit direction Z = "";
+    [0x640, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x970, component(0x10), runtime] Vector = "A vector it works with.";
 }
@@ -3112,6 +3487,25 @@ class 0x806 OrvusStaffPickup : 0x47
 
 class 0x80B TbGimlickGrindVineSpikeMoby : 0x47
 {
+    [0x60, float, runtime] Health = "Current health; it dies below 1.";
+    [0x64, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x68, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x6C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x70, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x74, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x78, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x9C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xA0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0xF0, float, runtime] Last hit damage = "";
+    [0xF4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0xF8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x120, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x124, float, runtime] Last hit Y = "";
+    [0x128, float, runtime] Last hit Z = "";
+    [0x140, float, runtime] Last hit direction X = "";
+    [0x144, float, runtime] Last hit direction Y = "";
+    [0x148, float, runtime] Last hit direction Z = "";
+    [0x150, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
 }
 
 class 0x810 LargeBreakableCrate : 0x291
@@ -3210,6 +3604,25 @@ class 0x84B TestAzMonitor : 0x47
 
 class 0x857 : 0x47
 {
+    [0x90, float, runtime] Health = "Current health; it dies below 1.";
+    [0x94, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x98, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x9C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0xA0, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0xA4, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0xA8, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0xCC, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xD0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x120, float, runtime] Last hit damage = "";
+    [0x124, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x128, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x150, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x154, float, runtime] Last hit Y = "";
+    [0x158, float, runtime] Last hit Z = "";
+    [0x170, float, runtime] Last hit direction X = "";
+    [0x174, float, runtime] Last hit direction Y = "";
+    [0x178, float, runtime] Last hit direction Z = "";
+    [0x180, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x4B8, float, runtime] Timer = "Counts down to zero.";
 }
@@ -3394,4 +3807,74 @@ class 0x8B9 LightningPillar : 0x47
 class 0x8BE SpaceMissionNPC : 0x4C4
 {
     [0x1E0, u32] = "Used by the script function space_grab_junk.";
+}
+
+
+class 0x659 : 0x47
+{
+    [0x70, float, runtime] Health = "Current health; it dies below 1.";
+    [0x74, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x78, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x7C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x80, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x84, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x88, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0xAC, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xB0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x100, float, runtime] Last hit damage = "";
+    [0x104, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x108, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x130, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x134, float, runtime] Last hit Y = "";
+    [0x138, float, runtime] Last hit Z = "";
+    [0x150, float, runtime] Last hit direction X = "";
+    [0x154, float, runtime] Last hit direction Y = "";
+    [0x158, float, runtime] Last hit direction Z = "";
+    [0x160, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
+}
+
+class 0x682 : 0x47
+{
+    [0x100, float, runtime] Health = "Current health; it dies below 1.";
+    [0x104, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x108, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x10C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x110, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x114, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x118, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x13C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0x140, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0x190, float, runtime] Last hit damage = "";
+    [0x194, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0x198, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x1C0, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x1C4, float, runtime] Last hit Y = "";
+    [0x1C8, float, runtime] Last hit Z = "";
+    [0x1E0, float, runtime] Last hit direction X = "";
+    [0x1E4, float, runtime] Last hit direction Y = "";
+    [0x1E8, float, runtime] Last hit direction Z = "";
+    [0x1F0, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
+}
+
+class 0x62A : 0x47
+{
+    [0x60, float, runtime] Health = "Current health; it dies below 1.";
+    [0x64, float, runtime] Max HP = "Health it starts with; heals stop here.";
+    [0x68, float, runtime] Damage multiplier = "Damage it takes is multiplied by this; 1 normally.";
+    [0x6C, u32, runtime] Flinch resistance = "Taken off each hit's reaction level (0 to 3).";
+    [0x70, u32, runtime] Health flags = "1 reacts while immune, 2 ignores hits, 4 immune, 0x20 never flinches.";
+    [0x74, u32, runtime] Immune damage types = "Damage of these types does nothing.";
+    [0x78, u32, runtime] Healing damage types = "Damage of these types heals it instead.";
+    [0x9C, float, runtime] Invulnerable time = "Seconds left without taking damage.";
+    [0xA0, float, runtime] No-flinch time = "Seconds left without flinching.";
+    [0xF0, float, runtime] Last hit damage = "";
+    [0xF4, u32, runtime] Last hit reaction = "Reaction level of the last hit, 0 to 3.";
+    [0xF8, u32, runtime] Last hit type = "Damage type of the last hit.";
+    [0x120, float, runtime] Last hit X = "Where the last hit landed.";
+    [0x124, float, runtime] Last hit Y = "";
+    [0x128, float, runtime] Last hit Z = "";
+    [0x140, float, runtime] Last hit direction X = "";
+    [0x144, float, runtime] Last hit direction Y = "";
+    [0x148, float, runtime] Last hit direction Z = "";
+    [0x150, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
 }
