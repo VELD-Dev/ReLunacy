@@ -29,6 +29,15 @@ enum ConstructoParts : u32
     PART_BOMB_GLOVE_MINE = 10;
 }
 
+flags InputActions : u32
+{
+    JumpButton = 0x1;
+    AimButton = 0x10;
+    StrafeButton = 0x20;
+    PunchButton = 0x2;
+    ShootButton = 0x4;
+}
+
 enum LaserTripsMoveMode : u32
 {
     Stationary = 0;
@@ -77,13 +86,13 @@ enum SpawnRule : u32
 
 class 0x6 IGGGameObjectUpdate
 {
-    [0x4, u32, runtime] Class number = "Filled in by the game.";
+    [0x4, mobyclass, runtime] Class number = "Filled in by the game.";
 }
 
 class 0x47 MobyBaseUpdate : 0x6
 {
     [0x10, u8] Base flag = "";
-    [0x14, u32, runtime] Moby instance = "Filled in by the game.";
+    [0x14, Moby, runtime] Moby instance = "Filled in by the game.";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x20, u16, runtime] Playing sounds = "The sounds this object is playing.";
     [0x3C, s32] = "-1 in every file: a run-time slot.";
@@ -170,11 +179,12 @@ class 0xD8 PickupSpecialBase : 0xD7
 
 class 0xE5 HeroBase : 0x52E
 {
-    [0x6C, u32] = "Used by the script function is_hoverboot_thrusting.";
+    [0x6C, InputActions] Input Actions = "Used by the script function is_hoverboot_thrusting.";
 }
 
 class 0xF6 HeroCharacter : 0xE5
 {
+    [0x78, u32, runtime] Enthropy? = "";
     [0x11BC, u32] = "Used by the script function ratchet_arm_nefarious_disguise.";
     [0x11FC, bool] = "Used by the script function ratchet_arm_nefarious_disguise.";
     [0x11FD, bool] = "Used by the script function ratchet_arm_nefarious_disguise.";
@@ -340,9 +350,10 @@ class 0x160 CharacterBase : 0x47
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x78, u32, runtime] Class = "A class number it checks objects against.";
     [0x9C, u32, runtime] State machine = "The behaviour state machine; current state at +4, previous at +8.";
-    [0xD4, u32] Inner awareness = "Used by the script function enemy_set_inner_awareness.";
-    [0xD8, u32] Outer awareness = "Used by the script function enemy_set_outer_awareness.";
-    [0x13C, u32] = "Used by the script functions zoni_path_follow, ally_followpathhover, ally_gotopointhover.";
+    [0xD4, float] Inner awareness = "Used by the script function enemy_set_inner_awareness.";
+    [0xD8, float] Outer awareness = "Used by the script function enemy_set_outer_awareness.";
+    [0x13C, Area] = "Used by the script functions zoni_path_follow, ally_followpathhover, ally_gotopointhover.";
+    [0x184, float] Time = "Time since the NPC has started animating ?";
     [0x1A0, float] = "Used by the script function hydra_tank_kill.";
     [0x1A4, float] = "Used by the script function hydra_tank_kill.";
     [0x29C, u32] = "Used by the script function set_anim_modifier.";
@@ -353,6 +364,7 @@ class 0x160 CharacterBase : 0x47
     [0x4F0, bool] = "Used by the script function hydra_tank_kill.";
     [0x5F8, u32] = "Used by the script function nefarious_laser_create.";
     [0x5FC, u32] = "Used by the script function nefarious_laser_create.";
+    [0x618, float, runtime] Another timer = "This one is different";
     [0x760, u32] = "Used by the script functions npc_interact, zoni_path_follow, qwark_start_smashers.";
     [0x7F0, u32, runtime] Allowed events = "Bit set of the events that may change the state (64 bits from here).";
     [0x7F8, u32, runtime] Allowed events 2 = "Events 64 to 127.";
@@ -422,7 +434,22 @@ class 0x187 NPCBase : 0x160
     [0x9A5, u8, runtime] Prompt enabled = "";
     [0x9A6, u8, runtime] Prompt showing = "";
     [0x9A7, u8, runtime] Prompt button state = "";
-    [0x9B0, u32] 322 = "322 on every NPCs ?";
+    [0x9B0, u32, runtime] Unk Ptr? = "322 on every NPCs ?";
+    [0xA00, float, runtime] Position X = "Seems to be updated every frame";
+    [0xA04, float, runtime] Position Y = "Seems to be updated every frame";
+    [0xA08, float, runtime] Position Z = "Seems to be update every frame";
+    [0xA50, float, runtime] Position X = "Not updated when not moving";
+    [0xA54, float, runtime] Position Y = "Not updated when not moving";
+    [0xA58, float, runtime] Position Z = "Not updated when not moving";
+    [0xAD0, float, runtime] PosX = "";
+    [0xAD4, float, runtime] PosY = "";
+    [0xAD8, float, runtime] PosZ = "";
+    [0xAE0, float, runtime] PosX = "";
+    [0xAE4, float, runtime] PosY = "";
+    [0xAE8, float, runtime] PosZ = "";
+    [0xAF0, u32] Seems related to animations or state = "";
+    [0xB64, float, runtime] Y speed = "or Y delta";
+    [0xC00, float, runtime] Time = "Another instance of the time since started playing anims ?";
     [0xC04, float] = "";
     [0xC08, float] = "";
     [0xC0C, float] = "";
@@ -432,6 +459,7 @@ class 0x187 NPCBase : 0x160
     [0xC1C, float] = "";
     [0xC24, float] = "";
     [0xC28, float] = "";
+    [0xC68, s32, runtime] Changes when is hit = "";
     [0xC70, u32] = "Used by the script function npc_icon_off.";
     [0xC74, u32] = "Used by the script function npc_icon_on.";
     [0xC88, u32] = "";
@@ -456,6 +484,7 @@ class 0x187 NPCBase : 0x160
     [0xD05, bool] = "Used by the script function npc_idle_dialogue_enable.";
     [0xD06, bool] = "Used by the script functions npc_holo_down, npc_holo_up.";
     [0xD08, Controller] Ambient dialogue controller = "";
+    [0xD0C, float, runtime] Timer/Cooldown = "Timer or cooldown. Anyways: counts down";
     [0xD14, float] = "Used by the script functions npc_enable_damage, npc_disable_damage, npc_scale_damage.";
     [0xD18, u32] = "Used by the script function npc_get_attention.";
     [0xD1C, u32] = "Used by the script function npc_get_attention.";
@@ -584,6 +613,7 @@ class 0x220 VendorBase : 0x47
     [0x256, u8, runtime] Prompt showing = "";
     [0x257, u8, runtime] Prompt button state = "";
     [0x270, Volume] Exit volume = "";
+    [0x290, float] Face At (Y radians?) = "";
     # Inferred from how the EBOOT uses them (helper arguments), 2026-11-25.
     [0x2A4, float, runtime] Timer = "Counts down to zero.";
 }
@@ -1918,6 +1948,7 @@ class 0x5DC ClueGrindVinePatch : 0x11D
 class 0x5E0 Fongoid : 0x187
 {
     [0xD44, Pod] = "";
+    [0xD4C, float, runtime] Increases when hit = "";
 }
 
 class 0x5E4 DropshipAAgorian : 0x3C8
