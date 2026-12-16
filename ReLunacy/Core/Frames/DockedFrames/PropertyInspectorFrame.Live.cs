@@ -12,6 +12,16 @@ public partial class PropertyInspectorFrame
 {
     /// <summary>The running game's copy of a Moby while the live link follows it: where it is, its bangles, and its
     /// class fields beside the level file's. Read-only.</summary>
+    /// <summary>A small button after the class line that opens Edit class info.</summary>
+    private static void ClassInfoButton(uint cls)
+    {
+        ImGui.SameLine();
+        ImGui.PushID($"classinfo{cls}");
+        if (ImGui.SmallButton("...")) ClassInfoEditor.Open(cls, "inspector");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_Frame_EntityExplorer_EditClassInfo"));
+        ImGui.PopID();
+    }
+
     private static void RenderLive(EntityMoby moby)
     {
         var link = LiveLink.Singleton;
@@ -25,6 +35,11 @@ public partial class PropertyInspectorFrame
 
         ImGui.TextUnformatted(LM.Get("GUI_Live_Bangles", $"{live.Bangles:X16}", $"{moby.Bangles:X16}"));
         ImGui.TextDisabled($"0x{live.Handle:X8}  Moby 0x{live.Address:X8}  object 0x{live.Object:X8}");
+        if (live.Object != 0 && LunaWindow.Instance.Level?.GameDefinition?.Id is { } classGame)
+        {
+            ImGui.TextDisabled(LM.Get("GUI_Live_Class", ClassFields.ClassName(classGame, live.Class) ?? "?", $"0x{live.Class:X}"));
+            ClassInfoButton(live.Class);
+        }
 
         // A Moby the game spawned has no file struct: only the game's column.
         if (live.Object == 0 || (moby.Settings.Length < 4 && !moby.Runtime)) return;

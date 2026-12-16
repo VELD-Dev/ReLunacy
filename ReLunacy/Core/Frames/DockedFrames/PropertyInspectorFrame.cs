@@ -236,9 +236,11 @@ public partial class PropertyInspectorFrame : DockedFrame, IDisposable
                 uint mobyClass = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(moby.Settings);
                 ImGui.SeparatorText(LM.Get("GUI_Frame_InstanceInspector_MobySettings"));
                 ImGui.TextDisabled(LM.Get("GUI_Frame_InstanceInspector_MobyClass", $"0x{mobyClass:X}", moby.BaseMoby.Name?.Split('/')[^1] ?? "?"));
+                ClassInfoButton(mobyClass);
                 RenderSettings(moby.Settings, moby.References, mobyClass, moby: true, region: RegionOf(moby));
             }
             RenderLive(moby);
+            ClassInfoEditor.Draw("inspector");
             RenderUsedBy(moby, "Moby", moby.GameplayIndex);
             RenderScriptUsers(moby, "Moby", moby.GameplayIndex);
 

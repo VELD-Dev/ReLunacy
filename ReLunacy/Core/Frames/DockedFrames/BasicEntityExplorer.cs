@@ -153,6 +153,7 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
         // Instances made in the editor, added or taken out.
         if (_structure != EntityManager.StructureVersion) { _structure = EntityManager.StructureVersion; _dirty = true; }
         // Mobys the running game spawned or dropped.
+        if (_classVersion != ClassInfoEditor.Version) { _classVersion = ClassInfoEditor.Version; _dirty = true; }
         if (_runtimeVersion != Core.Live.LiveSpawns.Version) { _runtimeVersion = Core.Live.LiveSpawns.Version; _dirty = true; }
         if (_dirty || _search != _appliedSearch) Rebuild();
         if (_reveal != null) RevealGroup();
@@ -170,77 +171,12 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
         else
             DrawTree();
         ImGui.EndChild();
-        DrawClassInfo();
+        ClassInfoEditor.Draw("hierarchy");
     }
 
     private static Engine.Games.GameId? Game => Core.LunaWindow.Instance.Level?.GameDefinition?.Id;
 
-    private uint? _classInfo;
-    private string _classInfoName = "";
-    private bool _classInfoOpen;
-
-    /// <summary>Edit class info: the class's name in the game's class fields table, which the hierarchy, the
-    /// inspector and the Clue labels show.</summary>
-    private void DrawClassInfo()
-    {
-        if (_classInfo is not { } cls || Game is not { } game) return;
-        if (_classInfoOpen) { ImGui.OpenPopup("##class_info"); _classInfoOpen = false; }
-        bool open = true;
-        ImGui.SetNextWindowSize(new Vector2(320f, 0f), ImGuiCond.Appearing);
-        if (!ImGui.BeginPopupModal($"{LM.Get("GUI_Frame_EntityExplorer_ClassInfo")}###class_info", ref open, ImGuiWindowFlags.AlwaysAutoResize))
-        {
-            if (!open) _classInfo = null;
-            return;
-        }
-        var registry = Engine.Loading.Readers.ClassRegistry.Find(game);
-        int? parent = registry != null && registry.Parents.TryGetValue(cls, out int p) && p >= 0 ? p : null;
-        ImGui.TextDisabled(LM.Get("GUI_Frame_EntityExplorer_ClassInfoNumber", $"0x{cls:X}"));
-        if (parent is { } up)
-            ImGui.TextDisabled(LM.Get("GUI_Frame_EntityExplorer_ClassInfoParent",
-                Engine.Assets.LevelElements.ClassFields.ClassName(game, (uint)up) is { } upName ? $"{upName} (0x{up:X})" : $"0x{up:X}"));
-        if (registry != null && registry.Sizes.TryGetValue(cls, out int size))
-            ImGui.TextDisabled(LM.Get("GUI_Frame_EntityExplorer_ClassInfoSize", $"0x{size:X}"));
-        ImGui.Spacing();
-        // A name from the game itself is not the user's to replace.
-        bool gameName = Engine.Assets.LevelElements.ClassFields.HasGameName(game, cls);
-        if (ImGui.IsWindowAppearing() && !gameName) ImGui.SetKeyboardFocusHere();
-        ImGui.SetNextItemWidth(-1f);
-        bool enter = ImGui.InputTextWithHint("##class_name", LM.Get("GUI_Frame_InstanceInspector_ClassName"), ref _classInfoName, 64,
-            ImGuiInputTextFlags.EnterReturnsTrue | (gameName ? ImGuiInputTextFlags.ReadOnly : ImGuiInputTextFlags.None));
-        if (gameName && ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_Frame_InstanceInspector_ClassNameFromGame"));
-        ImGui.BeginDisabled(gameName);
-        if (ImGui.Button(LM.Get("GUI_Frame_InstanceInspector_FieldSave")) || (enter && !gameName))
-        {
-            RenameClass(game, cls, _classInfoName.Trim(), parent);
-            _classInfo = null;
-            ImGui.CloseCurrentPopup();
-        }
-        ImGui.EndDisabled();
-        ImGui.SameLine();
-        if (ImGui.Button(LM.Get("GUI_Frame_InstanceInspector_FieldCancel")) || ImGui.IsKeyPressed(ImGuiKey.Escape))
-        {
-            _classInfo = null;
-            ImGui.CloseCurrentPopup();
-        }
-        ImGui.EndPopup();
-    }
-
-    /// <summary>Writes the name to the class fields table and relabels the class's Clues (Controllers read it live).</summary>
-    private void RenameClass(Engine.Games.GameId game, uint cls, string name, int? parent)
-    {
-        Engine.Assets.LevelElements.ClassFields.SetClassName(game, cls, name, parent);
-        foreach (var region in EntityManager.Singleton.Regions)
-        {
-            var clues = region.Volumes.Entities.OfType<EntityVolume>().Select(v => v.BaseVolume.Clue).Where(c => c?.Class == cls).ToList();
-            string label = Engine.Assets.LevelElements.ClueClasses.Name(cls, clues.Select(c => c!.Name), game);
-            foreach (var clue in clues) clue!.ClassName = label;
-        }
-        _dirty = true;
-    }
-
-    // No RenderAsWindow override - see ShaderBrowser's comment: SetNextWindowSize/Pos on first
-    // appearance cancelled the dockspace preset's placement, which this frame is a target of
-    // ("Entity"/"Hierarchy"/"Explorer") and is one of the three frames open by default.
+    private int _classVersion = -1;
 
     private void DrawToolbar()
     {
@@ -457,12 +393,7 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
         }
         if (node.ClassId is { } cls && Game is not null)
         {
-            if (ImGui.MenuItem(LM.Get("GUI_Frame_EntityExplorer_EditClassInfo")))
-            {
-                _classInfo = cls;
-                _classInfoName = Engine.Assets.LevelElements.ClassFields.ClassName(Game, cls) ?? "";
-                _classInfoOpen = true;
-            }
+            ClassInfoEditor.MenuItem(cls, "hierarchy");
             ImGui.Separator();
         }
         if (ImGui.MenuItem(LM.Get("GUI_Frame_EntityExplorer_SelectContents")))
@@ -739,6 +670,7 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
         if (ImGui.MenuItem(LM.Get("GUI_Rename"), "F2", false, canRename)) BeginRename(entity);
         if (!canRename && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && RenameActions.RegionOf(entity)?.IsOldEngine == true)
             ImGui.SetTooltip(LM.Get("GUI_Rename_ReadOnly"));
+        if (Game is not null && ClassOf(entity) is { } entityClass) ClassInfoEditor.MenuItem(entityClass, "hierarchy");
         if (entity is EntityVolume volume)
         {
             if (ImGui.IsWindowAppearing()) _canConvertLocationVolume = PropertyInspectorFrame.CanConvertToLocation(volume);
@@ -1142,6 +1074,8 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
     {
         EntityVolume { BaseVolume.Clue: { } clue } when Game != Engine.Games.GameId.RFallOfMan => clue.Class,
         EntityController controller => controller.Controller.Class,
+        EntityMoby { Runtime: true } runtime => Core.Live.LiveSpawns.Of(runtime)?.Class,
+        EntityMoby { Settings.Length: >= 4 } moby => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(moby.Settings),
         _ => null,
     };
 

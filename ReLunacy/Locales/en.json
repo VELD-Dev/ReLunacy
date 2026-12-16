@@ -1562,6 +1562,7 @@
         "GUI_Live_FollowHint": "Draw Mobys as the running game has them. The level is read-only while hooked.",
         "GUI_Live_Locked": "The level is read-only while hooked on RPCS3.",
         "GUI_Live_Spawned": "{0} spawned",
+        "GUI_Live_Class": "Class {0} ({1})",
         "GUI_Live_Status": "{0} Mobys followed, {1} in game",
         "GUI_Live_Mismatched": "{0} other class",
         "GUI_Live_Category": "Live",
