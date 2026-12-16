@@ -64,6 +64,11 @@ public class EntityMoby : Entity
     /// never saved. Null shows <see cref="Bangles"/>.</summary>
     public ulong? LiveBangles { get; set; }
 
+    /// <summary>Spawned by the running game (Hook on RPCS3), not read from the level: shown and selectable, never edited or saved.</summary>
+    public bool Runtime { get; init; }
+
+    public override bool IsReadOnly => Runtime;
+
     /// <summary>Whether file bangle <paramref name="index"/> is drawn: a bit of the live mask while live, else of
     /// <see cref="Bangles"/>. Bangles past bit 63, or of unknown index, are always drawn.</summary>
     public bool IsBangleShown(int index) =>

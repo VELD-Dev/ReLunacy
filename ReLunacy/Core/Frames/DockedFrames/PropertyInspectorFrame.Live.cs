@@ -26,14 +26,15 @@ public partial class PropertyInspectorFrame
         ImGui.TextUnformatted(LM.Get("GUI_Live_Bangles", $"{live.Bangles:X16}", $"{moby.Bangles:X16}"));
         ImGui.TextDisabled($"0x{live.Handle:X8}  Moby 0x{live.Address:X8}  object 0x{live.Object:X8}");
 
-        if (live.Object == 0 || moby.Settings.Length < 4) return;
+        // A Moby the game spawned has no file struct: only the game's column.
+        if (live.Object == 0 || (moby.Settings.Length < 4 && !moby.Runtime)) return;
         var game = LunaWindow.Instance.Level?.GameDefinition?.Id;
         var registry = Engine.Loading.Readers.ClassRegistry.Find(game);
         var fields = ClassFields.Of(game, live.Class);
         int length = moby.Settings.Length;
         if (registry != null && registry.Sizes.TryGetValue(live.Class, out int classSize)) length = Math.Max(length, classSize);
         foreach (var f in fields) length = Math.Max(length, f.Offset + f.Length);
-        if (LiveFields(session, live.Object, length) is not { } bytes) return;
+        if (length == 0 || LiveFields(session, live.Object, length) is not { } bytes) return;
         var region = RegionOf(moby);
 
         ImGui.Checkbox(LM.Get("GUI_Live_Undocumented"), ref _liveUndocumented);

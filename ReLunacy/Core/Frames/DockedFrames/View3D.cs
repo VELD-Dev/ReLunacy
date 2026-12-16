@@ -1267,6 +1267,7 @@ public class View3D : DockedFrame
 
             Entity? hit = hitId != Engine.Rendering.Vulkan.VulkanRenderer.NoHit
                 ? EntityManager.Singleton.AllEntities().FirstOrDefault(e => (uint)e.ID == hitId)
+                  ?? (Entity?)Core.Live.LiveSpawns.Picked(hitId)
                 : null;
             if (hit is EntityWater water && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) &&
                 SurfaceProbe.ViewRay(Camera, _viewport.MousePos, _viewport.Size) is { } ray &&

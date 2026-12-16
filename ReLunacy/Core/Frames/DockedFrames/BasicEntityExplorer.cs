@@ -65,6 +65,8 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
     private static readonly Vector4 FolderColour = new(0.91f, 0.76f, 0.42f, 1f);
     private static readonly Vector4 NewColour = new(0.5f, 0.9f, 0.5f, 0.9f);
     private static readonly Vector4 RegionColour = new(0.7f, 0.8f, 0.95f, 1f);
+    private static readonly Vector4 RuntimeColour = new(1f, 0.85f, 0.25f, 1f);
+    private int _runtimeVersion = -1;
 
     private sealed class Node
     {
@@ -150,6 +152,8 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
         if (podVersion != _podVersion) { _podVersion = podVersion; _dirty = true; }
         // Instances made in the editor, added or taken out.
         if (_structure != EntityManager.StructureVersion) { _structure = EntityManager.StructureVersion; _dirty = true; }
+        // Mobys the running game spawned or dropped.
+        if (_runtimeVersion != Core.Live.LiveSpawns.Version) { _runtimeVersion = Core.Live.LiveSpawns.Version; _dirty = true; }
         if (_dirty || _search != _appliedSearch) Rebuild();
         if (_reveal != null) RevealGroup();
         RevealSelection();
@@ -637,6 +641,7 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
         else ImGui.TextColored(node.IconColour with { W = entity.allowRender ? 1f : 0.4f }, node.Icon);
         ImGui.SameLine();
         if (_renaming == $"{entity.ID}_{node.Key}") DrawRenameBox(_renaming, RenameActions.RegionOf(entity), entity);
+        else if (entity is EntityMoby { Runtime: true }) ImGui.TextColored(RuntimeColour with { W = entity.allowRender ? 1f : 0.5f }, node.Label);
         else if (entity.allowRender) ImGui.TextUnformatted(node.Label);
         else ImGui.TextDisabled(node.Label);
         // An instance made in the editor and not saved yet.
@@ -843,6 +848,12 @@ internal class BasicEntityExplorer : DockedFrame, ILevelListener
                 case HierarchyGroupBy.Type: BuildTypes(region, regionNode, terms); break;
                 default: BuildLayers(region, regionNode, terms); break;
             }
+        }
+        // What the running game spawned, last.
+        if (Core.Live.LiveSpawns.Mobys.Any())
+        {
+            var runtime = Folder(_root, "RUNTIME", Icons.Folder, RuntimeColour, 9);
+            foreach (var moby in Core.Live.LiveSpawns.Mobys) Add(runtime, moby, Kinds.Mobys, terms);
         }
 
         Finish(_root);

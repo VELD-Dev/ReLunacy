@@ -71,7 +71,7 @@ public sealed class LiveLink
     }
 
     /// <summary>The live Moby a level Moby is drawn from; null when it is not followed.</summary>
-    public LiveMoby? Of(EntityMoby moby) => _live.TryGetValue(moby, out var live) ? live : null;
+    public LiveMoby? Of(EntityMoby moby) => _live.TryGetValue(moby, out var live) ? live : LiveSpawns.Of(moby);
 
     /// <summary>The level Moby drawn from the live Moby this word names: its handle, its address or its update
     /// object's address. Null when none is.</summary>
@@ -80,7 +80,7 @@ public sealed class LiveLink
         if (word == 0) return null;
         foreach (var (moby, live) in _live)
             if (live.Handle == word || live.Address == word || live.Object == word) return moby;
-        return null;
+        return LiveSpawns.MobyOf(word);
     }
 
     /// <summary>Once a frame, before the scene is drawn: applies the latest poll.</summary>

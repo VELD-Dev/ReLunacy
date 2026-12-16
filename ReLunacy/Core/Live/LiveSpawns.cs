@@ -19,6 +19,7 @@ public static class LiveSpawns
     private static readonly HashSet<ulong> Missing = [];
     private static object? _scene;
     private static object? _level;
+    private static readonly Dictionary<EntityMoby, LiveMoby> Live = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Spawned Mobys drawn now.</summary>
     public static int Count => Shown.Count;
@@ -34,6 +35,7 @@ public static class LiveSpawns
             Pool.Clear();
             Shown.Clear();
             Missing.Clear();
+            Live.Clear();
             _level = level;
         }
         if (!Program.Settings.LiveShowSpawned)
@@ -67,8 +69,10 @@ public static class LiveSpawns
             int target = lives.Count + Math.Max(2, lives.Count / 4);
             while (pool.Count < target)
             {
-                var placed = new PlacedInstance<IMoby>(asset, Vector3.Zero, Vector3.Zero, 1f, 0, 0, asset.Name ?? "");
-                var moby = new EntityMoby(placed, assets);
+                string name = (asset.Name ?? $"Moby_{tuid:X}").Split('/')[^1];
+                if (name.EndsWith(".entity.irb")) name = name[..^".entity.irb".Length];
+                var placed = new PlacedInstance<IMoby>(asset, Vector3.Zero, Vector3.Zero, 1f, 0, 0, name);
+                var moby = new EntityMoby(placed, assets) { Runtime = true };
                 pool.Add(moby);
                 EntityManager.Singleton.LiveSpawned.Add(moby);
             }
@@ -81,16 +85,24 @@ public static class LiveSpawns
         _scene = assets.SceneRenderer;
         if (newScene) Shown.Clear();
 
+        // Each spawned Moby keeps its entity while it lives, so a selection stays on it.
         var shownNow = new HashSet<EntityMoby>(ReferenceEqualityComparer.Instance);
+        var assigned = new Dictionary<EntityMoby, LiveMoby>(ReferenceEqualityComparer.Instance);
         foreach (var (tuid, pool) in Pool)
         {
-            var lives = wanted.GetValueOrDefault(tuid);
-            for (int i = 0; i < pool.Count; i++)
+            var lives = wanted.GetValueOrDefault(tuid) ?? [];
+            var byHandle = lives.ToDictionary(l => l.Handle);
+            var free = new Queue<EntityMoby>();
+            foreach (var moby in pool)
+                if (Live.TryGetValue(moby, out var was) && byHandle.Remove(was.Handle, out var now)) assigned[moby] = now;
+                else free.Enqueue(moby);
+            foreach (var live in lives)
+                if (byHandle.ContainsKey(live.Handle) && free.TryDequeue(out var moby)) assigned[moby] = live;
+
+            foreach (var moby in pool)
             {
-                var moby = pool[i];
-                if (lives != null && i < lives.Count)
+                if (assigned.TryGetValue(moby, out var live))
                 {
-                    var live = lives[i];
                     bool bangles = moby.LiveBangles != live.Bangles || !Shown.Contains(moby);
                     moby.LiveWorld = live.World;
                     moby.LiveBangles = live.Bangles;
@@ -107,13 +119,51 @@ public static class LiveSpawns
         }
         Shown.Clear();
         Shown.UnionWith(shownNow);
+        bool changed = assigned.Count != Live.Count || assigned.Keys.Any(m => !Live.ContainsKey(m));
+        Live.Clear();
+        foreach (var (moby, live) in assigned) Live[moby] = live;
+        if (changed) Version++;
+        // A selected Moby the game dropped goes out of the selection with it.
+        foreach (var moby in EntityManager.Singleton.LiveSpawned)
+            if (!Live.ContainsKey(moby) && moby.selected) Unselect(moby);
+    }
+
+    /// <summary>Bumped when the set of shown spawned Mobys changes.</summary>
+    public static int Version { get; private set; }
+
+    /// <summary>The spawned Mobys shown now.</summary>
+    public static IEnumerable<EntityMoby> Mobys => Live.Keys;
+
+    /// <summary>The live Moby a spawned entity is drawn from; null when it is hidden or not one.</summary>
+    public static LiveMoby? Of(EntityMoby moby) => Live.TryGetValue(moby, out var live) ? live : null;
+
+    /// <summary>The spawned entity drawn from the live Moby this word names (handle, address or update object).</summary>
+    public static EntityMoby? MobyOf(uint word)
+    {
+        foreach (var (moby, live) in Live)
+            if (live.Handle == word || live.Address == word || live.Object == word) return moby;
+        return null;
+    }
+
+    /// <summary>The shown spawned entity of this id, for picking.</summary>
+    public static EntityMoby? Picked(uint id)
+    {
+        foreach (var moby in Live.Keys)
+            if ((uint)moby.ID == id) return moby;
+        return null;
     }
 
     /// <summary>Every spawned Moby out of the scene (unhooked, the setting off).</summary>
     public static void Clear(AssetManager? assets)
     {
         if (Pool.Count == 0 && Missing.Count == 0) return;
-        foreach (var moby in EntityManager.Singleton.LiveSpawned) MobyAnimations.ReleaseLive(moby, assets, startDefault: false);
+        foreach (var moby in EntityManager.Singleton.LiveSpawned)
+        {
+            MobyAnimations.ReleaseLive(moby, assets, startDefault: false);
+            if (moby.selected) Unselect(moby);
+        }
+        Live.Clear();
+        Version++;
         EntityManager.Singleton.LiveSpawned.Clear();
         bool had = Pool.Count > 0;
         Pool.Clear();
@@ -134,6 +184,13 @@ public static class LiveSpawns
             Utility.LunaLog.LogDebug($"Live spawn: class {tuid:X16} did not load: {e.Message}");
             return null;
         }
+    }
+
+    private static void Unselect(EntityMoby moby)
+    {
+        var selection = Selection.SelectionManager.Singleton;
+        selection.Set(selection.Selection.Where(e => !ReferenceEquals(e, moby)).ToList(),
+            ReferenceEquals(selection.SelectedEntity, moby) ? null : selection.SelectedEntity);
     }
 
     private static void Hide(EntityMoby moby, AssetManager assets)
