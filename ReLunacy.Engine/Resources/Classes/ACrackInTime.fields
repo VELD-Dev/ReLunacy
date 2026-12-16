@@ -241,12 +241,14 @@ class 0xF6 HeroCharacter : 0xE5
     [0x18D4, float, runtime] Last hit direction Y = "";
     [0x18D8, float, runtime] Last hit direction Z = "";
     [0x18E0, float, runtime] Last hit time = "Game time of the last hit; -1 before any.";
-    [0x1908, u32] = "Used by the script functions hero_has_object, hero_add_object, hero_get_num_objects.";
+    [0x1908, u32, runtime] Inventory = "Points to the saved inventory at 0xE249F0: weapons, bolts, XP, armor.
+Used by the script functions hero_has_object, hero_add_object, hero_get_num_objects.";
+    [0x1A98, float, runtime] XP fraction = "Fraction of an XP point carried to the next.";
 }
 
 class 0xF7 Ratchet : 0xF6
 {
-    [0x1AA9, u8, runtime] Health level = "Picks Max HP from the game's health table.";
+    [0x1AA9, u8, runtime] Level = "Rises with XP, up to 99; picks Max HP from the game's health table.";
     [0x2510, u32] = "Used by the script functions is_hoverbooting, is_hoverboot_thrusting, ratchet_deactivate_nefarious_disguise.";
     [0x2631, bool] = "Used by the script function ratchet_deactivate_nefarious_disguise.";
     [0x2754, float] Glide pitch = "Used by the script functions set_glide_pitch, reset_glide_pitch.";
