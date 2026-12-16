@@ -78,7 +78,8 @@ public static class MobySkeletonReader
             if (parent >= skeleton.numBones)
                 throw new InvalidDataException($"Bone {i} has an out-of-range parent index {parent} (numBones={skeleton.numBones}).");
         }
-        if (rootCount != 1) throw new InvalidDataException($"Expected exactly 1 root bone, found {rootCount}.");
+        // Most skeletons have one root; some have more (A Crack in Time's Ratchet has two), each posed on its own.
+        if (rootCount == 0) throw new InvalidDataException("Skeleton has no root bone.");
 
         for (int i = 0; i < skeleton.numBones; i++)
         {
