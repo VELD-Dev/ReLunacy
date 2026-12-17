@@ -253,7 +253,8 @@ class 0xF7 Ratchet : 0xF6
     [0x2631, bool] = "Used by the script function ratchet_deactivate_nefarious_disguise.";
     [0x2754, float] Glide pitch = "Used by the script functions set_glide_pitch, reset_glide_pitch.";
     [0x2761, bool] Underwater FX = "Assumed because used by the script function hero_force_underwater_fx.";
-    [0x28FC, float, runtime] Health last frame = "Health on the previous frame; the game compares the two to detect a change.";
+    [0x28FC, float, runtime] Health last frame = "Health on the previous frame; a drop resets the bolt multiplier in challenge mode.";
+    [0x2900, float, runtime] Kills to next multiplier = "Challenge mode: each kill takes 0.5 off; at 0 the bolt multiplier rises by 1, up to 20.";
     [0x291C, u32] = "Used by the script functions set_force_thrust, set_hoverboots, hero_force_idle_on_rail.";
     [0x2920, u32] = "Used by the script functions ratchet_deactivate_nefarious_disguise, ratchet_arm_nefarious_disguise.";
     [0x2938, Pod] Lawrence hologram pod = "Used by the script function ratchet_set_lawrence_hologram_pod.";
