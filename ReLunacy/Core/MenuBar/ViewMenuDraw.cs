@@ -201,6 +201,7 @@ internal static class ViewMenuDraw
     /// <summary>The level's Pods (groups of Mobys), shown through their members and edited one at a time.</summary>
     internal static void ShowPods()
     {
+        if (!GameFeatures.Pods) return;
         bool frameAlreadyOpen = LunaWindow.Instance.IsAnyFrameOpened<PodsFrame>();
         if (!ImGui.MenuItem(LM.Get("GUI_Frame_Pods"), "", frameAlreadyOpen, Program.ProvidedPath != string.Empty))
             return;
@@ -214,6 +215,7 @@ internal static class ViewMenuDraw
     /// <summary>The level's sound banks: every sound, what plays it and what uses it, heard with a waveform.</summary>
     internal static void ShowSoundBanks()
     {
+        if (!GameFeatures.SoundBanks) return;
         bool frameAlreadyOpen = LunaWindow.Instance.IsAnyFrameOpened<SoundBanksFrame>();
         if (!ImGui.MenuItem(LM.Get("GUI_Frame_SoundBanks"), "", frameAlreadyOpen, Program.ProvidedPath != string.Empty))
             return;
@@ -254,14 +256,28 @@ internal static class ViewMenuDraw
     internal static void ShowScriptGraph()
     {
         bool frameAlreadyOpen = LunaWindow.Instance.IsAnyFrameOpened<ScriptGraphFrame>();
-        bool fallOfMan = LunaWindow.Instance.Level?.GameDefinition?.Id == Engine.Games.GameId.RFallOfMan;
-        if (!ImGui.MenuItem(LM.Get("GUI_Frame_ScriptGraph"), "", frameAlreadyOpen, frameAlreadyOpen || fallOfMan))
+        if (!GameFeatures.ScriptGraph && !frameAlreadyOpen) return;
+        if (!ImGui.MenuItem(LM.Get("GUI_Frame_ScriptGraph"), "", frameAlreadyOpen, true))
             return;
 
         if (frameAlreadyOpen)
             LunaWindow.Instance.TryCloseFirstFrame<ScriptGraphFrame>();
         else
             LunaWindow.Instance.AddFrame(new ScriptGraphFrame());
+    }
+
+    /// <summary>A Crack in Time's hero inventory, read from the running game while hooked.</summary>
+    internal static void ShowInventory()
+    {
+        bool frameAlreadyOpen = LunaWindow.Instance.IsAnyFrameOpened<InventoryFrame>();
+        if (!GameFeatures.Inventory && !frameAlreadyOpen) return;
+        if (!ImGui.MenuItem(LM.Get("GUI_Frame_Inventory"), "", frameAlreadyOpen, true))
+            return;
+
+        if (frameAlreadyOpen)
+            LunaWindow.Instance.TryCloseFirstFrame<InventoryFrame>();
+        else
+            LunaWindow.Instance.AddFrame(new InventoryFrame());
     }
 
     internal static void ShowPSArcExplorer()

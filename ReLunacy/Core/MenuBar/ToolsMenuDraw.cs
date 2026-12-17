@@ -52,8 +52,9 @@ internal static class ToolsMenuDraw
     internal static void LiveLink()
     {
         var link = Core.Live.LiveLink.Singleton;
-        bool supported = LunaWindow.Instance.Level != null && Core.Live.LiveLink.IsSupported(Core.Project.ProjectSession.Game);
-        if (ImGui.MenuItem(LM.Get("GUI_Live_Follow"), "", link.Attached, supported || link.Attached))
+        if (!GameFeatures.LiveLink && !link.Attached) return;
+        ImGui.Separator();
+        if (ImGui.MenuItem(LM.Get("GUI_Live_Follow"), "", link.Attached, true))
         {
             if (link.Attached) link.Detach();
             else link.Attach();

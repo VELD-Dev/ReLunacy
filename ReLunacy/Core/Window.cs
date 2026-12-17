@@ -841,6 +841,9 @@ public class LunaWindow : IDisposable
 
         foreach (var listener in openFrames.OfType<ILevelListener>())
             listener.OnLevelLoaded();
+        // Frames for features the new level's game lacks go away with the old level.
+        foreach (var frame in openFrames.OfType<IGameFeatureFrame>())
+            if (!frame.FitsLoadedGame) ((Frame)frame).isOpen = false;
 
         var loadFrame = _activeLoadingFrame;
         _activeLoadingFrame = null;
@@ -974,10 +977,9 @@ public class LunaWindow : IDisposable
             ToolsMenuDraw.RotationTool();
             ToolsMenuDraw.ScaleTool();
             ToolsMenuDraw.LocalSpace();
-if (IsSpaceSector) ToolsMenuDraw.MoonSpace();
+            if (GameFeatures.Moons) ToolsMenuDraw.MoonSpace();
             ImGui.Separator();
             ToolsMenuDraw.DeselectObject();
-            ImGui.Separator();
             ToolsMenuDraw.LiveLink();
             ImGui.EndMenu();
         }
@@ -1002,6 +1004,7 @@ if (IsSpaceSector) ToolsMenuDraw.MoonSpace();
             ViewMenuDraw.ShowInstanceInspector();
             ViewMenuDraw.ShowPods();
             ViewMenuDraw.ShowSoundBanks();
+            ViewMenuDraw.ShowInventory();
             ViewMenuDraw.ShowProfiler();
             ViewMenuDraw.ShowConsoleFrame();
             ImGui.Separator();

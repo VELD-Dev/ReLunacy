@@ -21,8 +21,10 @@ namespace ReLunacy.Core.Frames.DockedFrames;
 /// Edits go on the editor's undo and save into the open project, with where the nodes were placed (editor data
 /// "scriptGraph").
 /// </summary>
-public sealed partial class ScriptGraphFrame : DockedFrame, IDisposable
+public sealed partial class ScriptGraphFrame : DockedFrame, IDisposable, IGameFeatureFrame
 {
+    public bool FitsLoadedGame => GameFeatures.ScriptGraph;
+
     protected override ImGuiCond DockingConditions { get; set; } = ImGuiCond.Appearing;
     protected override Vector2 DefaultPosition { get; set; } = ImGui.GetWorkCenter(ImGui.GetMainViewport());
     protected override ImGuiWindowFlags WindowFlags { get; set; } = ImGuiWindowFlags.None;

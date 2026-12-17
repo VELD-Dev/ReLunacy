@@ -13,8 +13,9 @@ internal static class BakeMenuDraw
     internal static void Menu()
     {
         if (!ImGui.BeginMenu(LM.Get("GUI_Menu_Bake"))) return;
-        bool occlusion = LunaWindow.Instance.Level is { IsOldEngine: false } && OcclusionSurveys.Current is { Regions.Count: > 0 };
-        if (ImGui.MenuItem(LM.Get("GUI_Bake_Occlusion"), "", false, occlusion)) BakeOcclusionModal.Open();
+        bool occlusion = OcclusionSurveys.Current is { Regions.Count: > 0 };
+        if (LunaWindow.Instance.Level is { IsOldEngine: false }
+            && ImGui.MenuItem(LM.Get("GUI_Bake_Occlusion"), "", false, occlusion)) BakeOcclusionModal.Open();
         if (ImGui.MenuItem(LM.Get("GUI_Bake_Lightmaps"), "", false, BakeLightmapsModal.Available)) BakeLightmapsModal.Open();
         ImGui.EndMenu();
     }

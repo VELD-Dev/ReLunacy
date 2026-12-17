@@ -18,8 +18,10 @@ namespace ReLunacy.Core.Frames.DockedFrames;
 /// A Crack in Time's level segments are Pods (level.csv's Pod row: SEGMENT_SS1_MOON1A is moon 1A's crates, enemies,
 /// Zoni...), so a segment Pod shows its column of the level's config beside its members - pools, Zoni, gold bolts.
 /// </summary>
-public sealed class PodsFrame : DockedFrame
+public sealed class PodsFrame : DockedFrame, IGameFeatureFrame
 {
+    public bool FitsLoadedGame => GameFeatures.Pods;
+
     protected override ImGuiCond DockingConditions { get; set; } = ImGuiCond.Appearing;
     protected override Vector2 DefaultPosition { get; set; } = ImGui.GetWorkCenter(ImGui.GetMainViewport());
     protected override ImGuiWindowFlags WindowFlags { get; set; } = ImGuiWindowFlags.None;

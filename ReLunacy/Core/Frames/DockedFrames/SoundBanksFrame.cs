@@ -21,8 +21,10 @@ namespace ReLunacy.Core.Frames.DockedFrames;
 /// settings field holds), its sample, its Scream grains and the instances whose sound fields name it; Play renders a
 /// new take, drawn as a waveform with a cursor, levels and a spectrum.
 /// </summary>
-public sealed class SoundBanksFrame : DockedFrame
+public sealed class SoundBanksFrame : DockedFrame, IGameFeatureFrame
 {
+    public bool FitsLoadedGame => GameFeatures.SoundBanks;
+
     protected override ImGuiCond DockingConditions { get; set; } = ImGuiCond.Appearing;
     protected override Vector2 DefaultPosition { get; set; } = ImGui.GetWorkCenter(ImGui.GetMainViewport());
     protected override ImGuiWindowFlags WindowFlags { get; set; } = ImGuiWindowFlags.None;
