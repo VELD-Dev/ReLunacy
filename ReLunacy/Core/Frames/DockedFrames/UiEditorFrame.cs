@@ -1,7 +1,9 @@
 using System.Numerics;
 using ReLunacy.Core.Frames.Modals;
 using ReLunacy.Core.Project;
+using ReLunacy.Engine.Games;
 using ReLunacy.Engine.Packing;
+using ReLunacy.Engine.Projects;
 using ReLunacy.Engine.Rendering.Resources;
 using ReLunacy.Engine.Ui;
 using ReLunacy.Utility;
@@ -11,180 +13,356 @@ namespace ReLunacy.Core.Frames.DockedFrames;
 
 /// <summary>
 /// View > UI Editor: the game's Scaleform menu movies (scaleform/*.swf in A Crack in Time, ui/screens/*.swf in All 4
-/// One and Into the Nexus). Browses a movie's symbols (exported ones are what ActionScript instances with
-/// attachMovie), draws a timeline frame, moves and edits instances and text fields, edits frame ActionScript, and
-/// exports LunaSDK UI patches (mod.json "ui" block + movies + string files).
+/// One and Into the Nexus).
+///
+/// Two views share the stage. Preview runs the movie's ActionScript (<see cref="MoviePlayer"/>), since the menus build
+/// themselves from code, and shows the clips that made. Edit shows one symbol's timeline as the movie stores it,
+/// with the tools that change it. Both draw the tree of what is on the stage; an object a timeline placed can be moved
+/// in either. Scripts are edited in place, decompiled and compiled back into the same tag. Everything saves into the
+/// project, or exports as a LunaSDK UI patch.
 /// </summary>
-public sealed class UiEditorFrame : DockedFrame, IDisposable
+public sealed partial class UiEditorFrame : DockedFrame, IDisposable
 {
     protected override ImGuiCond DockingConditions { get; set; } = ImGuiCond.Appearing;
     protected override Vector2 DefaultPosition { get; set; } = ImGui.GetWorkCenter(ImGui.GetMainViewport());
     protected override ImGuiWindowFlags WindowFlags { get; set; } = ImGuiWindowFlags.None;
 
-    private const float LibraryWidth = 260f, InspectorWidth = 340f;
-
     private string? _gameFolder;
     private List<GameMovieRef> _movies = [];
     private GameMovieRef? _movieRef;
     private string? _moviePath;
+    private string _movieName = "";
     private SwfMovie? _movie;
     private SwfLibrary? _library;
-    private readonly Dictionary<int, SwfBitmap?> _bitmaps = [];
+    private GameMovieHost? _host;
+    /// <summary>Pictures added to the movie, saved beside it.</summary>
+    private readonly Dictionary<string, byte[]> _added = new(StringComparer.OrdinalIgnoreCase);
     private bool _dirty;
     private string? _status;
 
-    private string _filter = "";
-    private bool _exportedOnly = true;
+    private float _leftWidth = 290f, _rightWidth = 320f, _codeHeight = 320f;
+
     private int _timeline;
     private int _frame;
-    private SwfDisplayObject? _selected;
-    private int _selectedSymbol = -1;
+    private readonly List<int> _back = [];
 
-    private GpuTexture? _gpu;
-    private ImTextureRef _image;
-    private bool _redraw = true;
-    private Vector2 _stageSize;
-    private float _zoom = 1f;
-    private Vector2 _pan;
-    private bool _fit = true;
-    private List<SwfTextItem> _texts = [];
-    private List<SwfHit> _hits = [];
-    private Matrix3x2 _view;
-    private Vector2? _dragFrom;
-    private SwfMatrix _dragStart;
-
-    private string _script = "";
-    private int _scriptFor = -1;
-    private string? _scriptError;
-    private string _source = "";
-
-    private string _modGuid = "luna.mods_screen";
+    private string _modGuid = "";
     private string _modFolder = "";
+    private string _newName = "my_menu";
+    private int _newWidth = 1280, _newHeight = 720;
+
+    public bool Focused { get; private set; }
+    /// <summary>With no project open the edits wait here for one, rather than hold up its opening.</summary>
+    public bool Dirty => Unsaved && ProjectSession.Current != null;
+    private bool Unsaved => _dirty || _drafts.Count > 0;
 
     public UiEditorFrame()
     {
         FrameName = LM.Get("GUI_Frame_UiEditor");
+        SetUpCode();
     }
 
-    public void Dispose() => Release();
-
-    private void Release()
+    public void Dispose()
     {
-        if (_gpu == null) return;
-        LunaWindow.Instance.imGuiController.ReleaseImGuiBinding(_gpu.DeviceTexture);
-        _gpu.Dispose();
-        _gpu = null;
+        if (ProjectSession.Current != null && Unsaved) Save();
+        Release();
     }
 
     // ---- Loading ----------------------------------------------------------------------------------------------
 
+    /// <summary>The game the movies are from: known from its folder before a level is open.</summary>
+    private GameId? Game => ProjectSession.Game ?? _folderGame;
+    private GameId? _folderGame;
+
     private void Scan()
     {
+        if (!ReferenceEquals(_project, ProjectSession.Current)) OnProject(ProjectSession.Current);
         string? folder = ProjectSession.GameFolder;
         if (folder == _gameFolder) return;
         _gameFolder = folder;
         _movies = folder != null ? GameMovies.List(folder) : [];
+        string levels = Path.Combine(folder ?? "", "..", "levels");
+        _folderGame = folder != null && Directory.Exists(levels)
+            ? Directory.EnumerateDirectories(levels).Select(l => GameDefinitions.FromLevelPath(Path.GetFullPath(l))).FirstOrDefault(g => g != null)?.Id : null;
     }
 
-    private void Open(SwfMovie movie, GameMovieRef? source, string? path)
+    private void Open(SwfMovie movie, GameMovieRef? source, string? path, string name)
     {
         _movie = movie;
         _library = new SwfLibrary(movie);
         _movieRef = source;
         _moviePath = path;
-        _bitmaps.Clear();
+        _movieName = name;
+        // A movie of the project's own takes its fonts from the game's.
+        _host = new GameMovieHost(source ?? (path == null ? _movies.FirstOrDefault() : null), path, Game, _gameFolder) { Language = _language };
+        _added.Clear();
         _timeline = 0;
         _frame = 0;
-        _selected = null;
-        _selectedSymbol = -1;
-        _scriptFor = -1;
+        _back.Clear();
+        _selection.Clear();
+        _hidden.Clear();
+        _undo.Clear();
+        _redo.Clear();
         _dirty = false;
         _fit = true;
-        _redraw = true;
         _status = null;
+        ListScripts(true);
+        // A movie that draws nothing by itself is a menu its scripts build.
+        _preview = true;
+        _startScript = null;
+        StartPreview();
     }
 
     private void OpenGame(GameMovieRef movie)
     {
-        try { Open(SwfMovie.Parse(GameMovies.Read(movie)), movie, null); }
+        try { Open(SwfMovie.Parse(GameMovies.Read(movie)), movie, null, movie.Name); }
         catch (Exception e) when (e is IOException or InvalidDataException) { _status = e.Message; }
     }
 
     private void OpenFile(string path)
     {
-        try { Open(SwfMovie.Parse(File.ReadAllBytes(path)), null, path); }
+        try { Open(SwfMovie.Parse(File.ReadAllBytes(path)), null, path, Path.GetFileName(path)); }
         catch (Exception e) when (e is IOException or InvalidDataException) { _status = e.Message; }
     }
 
-    private SwfBitmap? Bitmap(int id)
+    // ---- Project ------------------------------------------------------------------------------------------------
+
+    private LunaProject? _project;
+    private bool _saveWhenOpen;
+    private Dictionary<string, string> _screens = [];
+
+    /// <summary>A project was opened, closed or changed: its mod settings come in, and the open movie as it holds it.</summary>
+    private void OnProject(LunaProject? project)
     {
-        if (_bitmaps.TryGetValue(id, out var b)) return b;
-        b = null;
-        if (_library!.ExternalImages.TryGetValue(id, out var image))
-        {
-            if (_movieRef != null) b = GameMovies.Decode(GameMovies.ReadBeside(_movieRef, image.FileName));
-            else if (_moviePath != null && Path.Combine(Path.GetDirectoryName(_moviePath)!, image.FileName) is var f && File.Exists(f))
-                b = GameMovies.Decode(File.ReadAllBytes(f));
-        }
-        return _bitmaps[id] = b;
+        _project = project;
+        var mod = project?.UiMod;
+        _modGuid = mod?.Guid ?? "";
+        _modFolder = mod?.Folder ?? "";
+        _screens = mod?.Screens ?? [];
+        bool save = _saveWhenOpen && project != null;
+        _saveWhenOpen = false;
+        if (save) Save();
+        else if (!Unsaved && _movieRef is { } movie) OpenGame(movie);
     }
 
+    private void SaveMod()
+    {
+        if (_project == null) return;
+        try { _project.UiMod = new ProjectUiMod(_modGuid, _modFolder, _screens); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status = e.Message; }
+    }
+
+    private static bool IsMovie(string file) => file.EndsWith(".swf", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Opens a movie made in the project, with the pictures kept beside it.</summary>
+    private void OpenOwn(string name)
+    {
+        try
+        {
+            if (_project?.UiFile(name) is not { } bytes) return;
+            Open(SwfMovie.Parse(bytes), null, null, name);
+            foreach (string file in _project.UiFiles()) if (!IsMovie(file)) _host!.Provide(file, _project.UiFile(file)!);
+            StartPreview();
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException) { _status = e.Message; }
+    }
+
+    // ---- Undo -------------------------------------------------------------------------------------------------
+
+    private readonly record struct Snapshot(byte[] Movie, int Timeline, int Frame, string What);
+    private readonly List<Snapshot> _undo = [], _redo = [];
+    private string _lastChange = "";
+    private long _lastChangeAt;
+
+    private Snapshot Take(string what) => new(_movie!.Write(), _timeline, _frame, what);
+
+    /// <summary>Call ahead of a change. Changes of the same kind in quick succession (a dragged value) undo as one.</summary>
+    private void Before(string what)
+    {
+        long now = Environment.TickCount64;
+        bool same = what == _lastChange && now - _lastChangeAt < 900 && _undo.Count > 0;
+        _lastChange = what;
+        _lastChangeAt = now;
+        if (same) return;
+        _undo.Add(Take(what));
+        if (_undo.Count > 100) _undo.RemoveAt(0);
+        _redo.Clear();
+    }
+
+    private void History(List<Snapshot> from, List<Snapshot> to)
+    {
+        if (from.Count == 0 || _movie == null) return;
+        var s = from[^1];
+        from.RemoveAt(from.Count - 1);
+        to.Add(Take(s.What));
+        _movie = SwfMovie.Parse(s.Movie);
+        _library = new SwfLibrary(_movie);
+        _timeline = s.Timeline == 0 || _library.Characters.ContainsKey(s.Timeline) ? s.Timeline : 0;
+        _frame = s.Frame;
+        _lastChange = "";
+        _dirty = true;
+        Restructured();
+    }
+
+    /// <summary>A value changed: what is drawn is out of date.</summary>
     private void Changed()
     {
         _dirty = true;
         _redraw = true;
+        _objects = null;
+        if (!_preview) _previewStale = true;
+    }
+
+    /// <summary>Tags came or went.</summary>
+    private void Restructured()
+    {
+        _library!.Refresh();
+        ListScripts(false);
+        Changed();
+        _live = null;
+        if (_preview) StartPreview(); else _previewStale = true;
     }
 
     // ---- Layout -----------------------------------------------------------------------------------------------
 
     protected override void Render(double deltaTime)
     {
+        Focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
         Scan();
         DrawToolbar();
         if (_movie == null)
         {
             ImGui.TextDisabled(_movies.Count == 0 ? LM.Get("GUI_UiEditor_NoMovies") : LM.Get("GUI_UiEditor_PickMovie"));
-            if (_status != null) ImGui.TextWrapped(_status);
             return;
         }
+        PollScripts();
+        Shortcuts();
+
         var avail = ImGui.GetContentRegionAvail();
-        if (ImGui.BeginChild("##ui_library", new Vector2(LibraryWidth, avail.Y), ImGuiChildFlags.Borders | ImGuiChildFlags.ResizeX))
-            DrawLibrary();
+        float grip = 6f;
+        _leftWidth = Math.Clamp(_leftWidth, 160f, Math.Max(160f, avail.X * 0.45f));
+        _rightWidth = Math.Clamp(_rightWidth, 180f, Math.Max(180f, avail.X * 0.45f));
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(0, 0));
+        ImGui.BeginGroup();
+        ImGui.PopStyleVar();
+
+        if (ImGui.BeginChild("##ui_left", new Vector2(_leftWidth, avail.Y), ImGuiChildFlags.Borders)) DrawLeft();
         ImGui.EndChild();
-        ImGui.SameLine();
-        float stageWidth = Math.Max(200f, ImGui.GetContentRegionAvail().X - InspectorWidth - ImGui.GetStyle().ItemSpacing.X);
-        if (ImGui.BeginChild("##ui_stage", new Vector2(stageWidth, avail.Y), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
-            DrawStage();
+        ImGui.SameLine(0, 0);
+        Splitter("##ui_split_left", new Vector2(grip, avail.Y), d => _leftWidth += d.X, ImGuiMouseCursor.ResizeEw);
+        ImGui.SameLine(0, 0);
+
+        float middle = Math.Max(120f, avail.X - _leftWidth - _rightWidth - grip * 2);
+        if (ImGui.BeginChild("##ui_middle", new Vector2(middle, avail.Y), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        {
+            bool code = _open != null;
+            if (!code || !_codeOnly)
+            {
+                _codeHeight = Math.Clamp(_codeHeight, 100f, Math.Max(100f, avail.Y - 160f));
+                float stage = code ? avail.Y - _codeHeight - grip : avail.Y;
+                if (ImGui.BeginChild("##ui_stage", new Vector2(middle, stage), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+                    DrawStage(deltaTime);
+                ImGui.EndChild();
+                if (code) Splitter("##ui_split_code", new Vector2(middle, grip), d => _codeHeight -= d.Y, ImGuiMouseCursor.ResizeNs);
+            }
+            if (code)
+            {
+                if (ImGui.BeginChild("##ui_code", new Vector2(middle, _codeOnly ? avail.Y : _codeHeight), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+                    DrawCode(deltaTime);
+                ImGui.EndChild();
+            }
+        }
         ImGui.EndChild();
-        ImGui.SameLine();
-        if (ImGui.BeginChild("##ui_inspector", new Vector2(0, avail.Y), ImGuiChildFlags.Borders))
-            DrawInspector();
+        ImGui.SameLine(0, 0);
+        Splitter("##ui_split_right", new Vector2(grip, avail.Y), d => _rightWidth -= d.X, ImGuiMouseCursor.ResizeEw);
+        ImGui.SameLine(0, 0);
+        if (ImGui.BeginChild("##ui_inspector", new Vector2(0, avail.Y), ImGuiChildFlags.Borders)) DrawInspector();
         ImGui.EndChild();
+        ImGui.EndGroup();
     }
+
+    private static void Splitter(string id, Vector2 size, Action<Vector2> drag, ImGuiMouseCursor cursor)
+    {
+        ImGui.InvisibleButton(id, size);
+        if (ImGui.IsItemHovered() || ImGui.IsItemActive()) ImGui.SetMouseCursor(cursor);
+        if (ImGui.IsItemActive()) drag(ImGui.GetIO().MouseDelta);
+        uint colour = ImGui.GetColorU32(ImGui.IsItemActive() ? ImGuiCol.SeparatorActive : ImGui.IsItemHovered() ? ImGuiCol.SeparatorHovered : ImGuiCol.Separator);
+        Vector2 min = ImGui.GetItemRectMin(), max = ImGui.GetItemRectMax(), mid = (min + max) / 2;
+        if (size.X < size.Y) ImGui.GetWindowDrawList().AddLine(new Vector2(mid.X, min.Y), new Vector2(mid.X, max.Y), colour);
+        else ImGui.GetWindowDrawList().AddLine(new Vector2(min.X, mid.Y), new Vector2(max.X, mid.Y), colour);
+    }
+
+    private static void Tip(string key)
+    {
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(LM.Get(key));
+    }
+
+    private static bool Toggle(string icon, string id, ref bool on)
+    {
+        bool was = on;
+        if (was) ImGui.PushStyleColor(ImGuiCol.Button, ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive]);
+        bool clicked = ImGuiPlus.IconButton(icon, id);
+        if (was) ImGui.PopStyleColor();
+        if (clicked) on = !on;
+        return clicked;
+    }
+
+    private void Shortcuts()
+    {
+        var io = ImGui.GetIO();
+        if (!Focused || _code.HasFocus || io.WantTextInput) return;
+        if (io.KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.Z)) { if (io.KeyShift) History(_redo, _undo); else History(_undo, _redo); }
+        else if (io.KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.Y)) History(_redo, _undo);
+        else if (io.KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.D)) Duplicate();
+        else if (ImGui.IsKeyPressed(ImGuiKey.Delete)) RemoveSelected();
+    }
+
+    // ---- Toolbar ------------------------------------------------------------------------------------------------
 
     private void DrawToolbar()
     {
         ImGui.SetNextItemWidth(220);
-        string current = _movieRef?.Name ?? (_moviePath != null ? Path.GetFileName(_moviePath) : LM.Get("GUI_UiEditor_Movie"));
-        if (ImGui.BeginCombo("##ui_movie", (_dirty ? "* " : "") + current))
+        if (ImGui.BeginCombo("##ui_movie", _movie == null ? LM.Get("GUI_UiEditor_Movie") : (Unsaved ? "* " : "") + _movieName, ImGuiComboFlags.HeightLargest))
         {
+            var own = _project?.UiFiles().Where(IsMovie).ToList() ?? [];
+            if (own.Count > 0) ImGui.SeparatorText(LM.Get("GUI_UiEditor_ProjectMovies"));
+            foreach (string name in own)
+                if (ImGui.Selectable($"{name}##own", _movieRef == null && _movieName == name)) Ask(() => OpenOwn(name));
+            if (own.Count > 0) ImGui.SeparatorText(LM.Get("GUI_UiEditor_GameMovies"));
             foreach (var m in _movies)
-                if (ImGui.Selectable($"{m.Name}##{m.EntryPath}", ReferenceEquals(m, _movieRef))) OpenGame(m);
+                if (ImGui.Selectable($"{m.Name}##{m.EntryPath}", ReferenceEquals(m, _movieRef)) && !ReferenceEquals(m, _movieRef)) Ask(() => OpenGame(m));
             ImGui.EndCombo();
         }
         ImGui.SameLine();
-        if (ImGuiPlus.IconButton(Icons.FolderOpen, "ui_open") && Pick.File("swf,gfx") is { } path) OpenFile(path);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_UiEditor_OpenFile"));
+        if (ImGuiPlus.IconButton(Icons.Plus, "ui_new")) ImGui.OpenPopup("##ui_new_popup");
+        Tip("GUI_UiEditor_NewMovie");
+        DrawNewPopup();
         ImGui.SameLine();
-        ImGui.BeginDisabled(_movie == null || _movieRef == null || ProjectSession.Current == null || !_dirty);
-        if (ImGuiPlus.IconButton(Icons.Save, "ui_save")) SaveToProject();
+        if (ImGuiPlus.IconButton(Icons.FolderOpen, "ui_open") && Pick.File("swf,gfx") is { } path) Ask(() => OpenFile(path));
+        Tip("GUI_UiEditor_OpenFile");
+        ImGui.SameLine();
+        ImGui.BeginDisabled(_movie == null || !Unsaved);
+        if (ImGuiPlus.IconButton(Icons.Save, "ui_save")) Save();
         ImGui.EndDisabled();
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(LM.Get("GUI_UiEditor_SaveProject"));
+        Tip("GUI_UiEditor_SaveProject");
         ImGui.SameLine();
         ImGui.BeginDisabled(_movie == null);
         if (ImGuiPlus.IconButton(Icons.Download, "ui_save_file")) SaveFile();
+        Tip("GUI_UiEditor_SaveFile");
+        ImGui.SameLine();
+        ImGui.BeginDisabled(_undo.Count == 0);
+        if (ImGuiPlus.IconButton(Icons.Undo, "ui_undo")) History(_undo, _redo);
         ImGui.EndDisabled();
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(LM.Get("GUI_UiEditor_SaveFile"));
+        if (_undo.Count > 0 && ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_MenuItem_UndoWhat", _undo[^1].What));
+        ImGui.SameLine();
+        ImGui.BeginDisabled(_redo.Count == 0);
+        if (ImGuiPlus.IconButton(Icons.Redo, "ui_redo")) History(_redo, _undo);
+        ImGui.EndDisabled();
+        if (_redo.Count > 0 && ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_MenuItem_RedoWhat", _redo[^1].What));
+        ImGui.SameLine();
+        if (ImGui.Button(ImGuiPlus.Label(Icons.Plus, LM.Get("GUI_UiEditor_Add")))) ImGui.OpenPopup("##ui_add");
+        DrawAddPopup();
+        ImGui.EndDisabled();
         ImGui.SameLine();
         if (ImGui.Button(ImGuiPlus.Label(Icons.Upload, LM.Get("GUI_UiEditor_Export")))) ImGui.OpenPopup("##ui_export");
         DrawExportPopup();
@@ -193,6 +371,61 @@ public sealed class UiEditorFrame : DockedFrame, IDisposable
             ImGui.SameLine();
             ImGui.TextDisabled(_status);
         }
+        DrawDiscardPopup();
+    }
+
+    private Action? _discard;
+    private bool _askDiscard;
+
+    /// <summary>Does something that leaves this movie, asking first when it holds unsaved changes.</summary>
+    private void Ask(Action then)
+    {
+        if (!Unsaved) { then(); return; }
+        _discard = then;
+        _askDiscard = true;
+    }
+
+    private void DrawDiscardPopup()
+    {
+        if (_askDiscard) { ImGui.OpenPopup("##ui_discard"); _askDiscard = false; }
+        Pick.Centre();
+        if (!ImGui.BeginPopupModal("##ui_discard", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoTitleBar)) return;
+        ImGui.TextUnformatted(LM.Get("GUI_UiEditor_Discard", _movieName));
+        bool canSave = _project != null;
+        ImGui.BeginDisabled(!canSave);
+        if (ImGui.Button(LM.Get("GUI_UiEditor_SaveAndGo")) && Save()) { ImGui.CloseCurrentPopup(); _discard?.Invoke(); }
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ImGui.Button(LM.Get("GUI_UiEditor_DiscardGo"))) { ImGui.CloseCurrentPopup(); _discard?.Invoke(); }
+        ImGui.SameLine();
+        if (ImGui.Button(LM.Get("GUI_UiEditor_Cancel"))) ImGui.CloseCurrentPopup();
+        ImGui.EndPopup();
+    }
+
+    private void DrawNewPopup()
+    {
+        if (!ImGui.BeginPopup("##ui_new_popup")) return;
+        ImGui.SetNextItemWidth(200);
+        ImGui.InputText(LM.Get("GUI_UiEditor_Name"), ref _newName, 64);
+        ImGui.SetNextItemWidth(200);
+        ImGui.InputInt(LM.Get("GUI_UiEditor_Width"), ref _newWidth);
+        ImGui.SetNextItemWidth(200);
+        ImGui.InputInt(LM.Get("GUI_UiEditor_Height"), ref _newHeight);
+        string file = _newName.Trim() + ".swf";
+        bool taken = _movies.Any(m => m.Name.Equals(file, StringComparison.OrdinalIgnoreCase)) || _project?.UiFiles().Contains(file, StringComparer.OrdinalIgnoreCase) == true;
+        ImGui.BeginDisabled(_newName.Trim().Length == 0 || taken || file.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0);
+        if (ImGui.Button(LM.Get("GUI_UiEditor_Create")))
+        {
+            ImGui.CloseCurrentPopup();
+            Ask(() =>
+            {
+                Open(SwfEdit.NewMovie(Math.Clamp(_newWidth, 1, 4096), Math.Clamp(_newHeight, 1, 4096), 60), null, null, file);
+                _dirty = true;
+                _preview = false;
+            });
+        }
+        ImGui.EndDisabled();
+        ImGui.EndPopup();
     }
 
     private void DrawExportPopup()
@@ -200,31 +433,75 @@ public sealed class UiEditorFrame : DockedFrame, IDisposable
         if (!ImGui.BeginPopup("##ui_export")) return;
         ImGui.TextUnformatted(LM.Get("GUI_UiEditor_ExportTitle"));
         ImGui.SetNextItemWidth(260);
-        ImGui.InputText(LM.Get("GUI_UiEditor_ModGuid"), ref _modGuid, 128);
+        ImGui.InputTextWithHint(LM.Get("GUI_UiEditor_ModGuid"), "author.my_mod", ref _modGuid, 128);
+        if (ImGui.IsItemDeactivatedAfterEdit()) SaveMod();
         ImGui.SetNextItemWidth(260);
         ImGui.InputText(LM.Get("GUI_UiEditor_ModFolder"), ref _modFolder, 512);
+        if (ImGui.IsItemDeactivatedAfterEdit()) SaveMod();
         ImGui.SameLine();
-        if (ImGuiPlus.IconButton(Icons.FolderOpen, "ui_mod_folder") && Pick.Folder(_modFolder) is { } folder) _modFolder = folder;
+        if (ImGuiPlus.IconButton(Icons.FolderOpen, "ui_mod_folder") && Pick.Folder(_modFolder) is { } folder) { _modFolder = folder; SaveMod(); }
+        ImGui.Separator();
         bool ready = _modGuid.Length > 0 && _modFolder.Length > 0;
-        ImGui.BeginDisabled(!ready);
-        if (ImGui.Selectable(LM.Get("GUI_UiEditor_ExportModsScreen"), false, ImGuiSelectableFlags.NoAutoClosePopups))
-            Export(UiMovies.ModsScreen(_modGuid));
-        ImGui.BeginDisabled(_movie == null || _movieRef == null);
-        if (ImGui.Selectable(LM.Get("GUI_UiEditor_ExportOverride"), false, ImGuiSelectableFlags.NoAutoClosePopups) && _movieRef != null)
+        if (ImGui.Selectable(LM.Get("GUI_UiEditor_ExportProject"), false, Row(ready && _project != null))) ExportProject();
+        Tip("GUI_UiEditor_ExportProjectTip");
+        if (_movie != null && _movieRef != null)
         {
-            var patch = new UiPatch { Guid = _modGuid, Name = _modGuid };
-            string path = "ui/" + _movieRef.Name;
-            patch.Movies[path] = _movie!;
-            patch.Overrides["/" + _movieRef.EntryPath.TrimStart('/')] = path;
-            Export(patch);
+            if (ImGui.Selectable(LM.Get("GUI_UiEditor_ExportOverride"), false, Row(ready)))
+            {
+                var patch = Patch(out string path);
+                patch.Overrides["/" + _movieRef.EntryPath.TrimStart('/')] = path;
+                Export(patch);
+            }
+            Tip("GUI_UiEditor_ExportOverrideTip");
         }
-        ImGui.EndDisabled();
-        ImGui.EndDisabled();
+        else if (_movie != null)
+        {
+            string screen = _screens.GetValueOrDefault(_movieName, "");
+            if (ImGui.Selectable(LM.Get("GUI_UiEditor_ExportInject", screen), false, Row(ready && screen.Length > 0)))
+            {
+                var patch = Patch(out string path);
+                patch.Injections.Add(new UiInjection(screen, path));
+                Export(patch);
+            }
+            Tip("GUI_UiEditor_ExportInjectTip");
+        }
+        ImGui.Separator();
+        if (ImGui.Selectable(LM.Get("GUI_UiEditor_ExportModsScreen"), false, Row(ready))) Export(UiMovies.ModsScreen(_modGuid));
         ImGui.EndPopup();
+    }
+
+    private static ImGuiSelectableFlags Row(bool enabled) => ImGuiSelectableFlags.NoAutoClosePopups | (enabled ? 0 : ImGuiSelectableFlags.Disabled);
+
+    /// <summary>Everything the project holds for the UI, as one mod.</summary>
+    private void ExportProject()
+    {
+        if (_project == null || Unsaved && !Save()) return;
+        SaveMod();
+        try { Export(UiPatch.FromProject(_project)); }
+        catch (Exception e) when (e is IOException or InvalidDataException) { _status = e.Message; }
+    }
+
+    /// <summary>The screen a movie of the project's own is loaded over.</summary>
+    private void ScreenField()
+    {
+        string screen = _screens.GetValueOrDefault(_movieName, "");
+        if (ImGui.InputTextWithHint(LM.Get("GUI_UiEditor_Screen"), "MainMenu", ref screen, 64)) _screens[_movieName] = screen.Trim();
+        if (ImGui.IsItemDeactivatedAfterEdit()) SaveMod();
+        Tip("GUI_UiEditor_ScreenTip");
+    }
+
+    private UiPatch Patch(out string path)
+    {
+        var patch = new UiPatch { Guid = _modGuid, Name = _modGuid };
+        path = "ui/" + _movieName;
+        patch.Movies[path] = _movie!;
+        foreach (var (file, bytes) in _added) patch.Files["ui/" + file] = bytes;
+        return patch;
     }
 
     private void Export(UiPatch patch)
     {
+        if (_movie != null && !ApplyDrafts()) return;
         try
         {
             var files = patch.Export(_modFolder);
@@ -236,430 +513,66 @@ public sealed class UiEditorFrame : DockedFrame, IDisposable
         }
     }
 
-    private void SaveToProject()
+    /// <summary>Saves the movie, and pictures added to it, into the open project: a game's movie as a change to its archive, a
+    /// new one as a file of the project's own. With no project open, a new one is offered first.</summary>
+    public bool Save()
     {
-        if (_movieRef == null || _movie == null || ProjectSession.Current is not { } project) return;
-        var result = ArchiveEntryWriter.Replace(_movieRef.ArchivePath, new Dictionary<string, byte[]> { [_movieRef.EntryPath] = _movie.Write() }, project.Sink);
+        if (_movie == null || !Unsaved) return true;
+        if (ProjectSession.Current is not { } project)
+        {
+            _saveWhenOpen = true;
+            if (!LunaWindow.Instance.IsAnyFrameOpened<NewProjectModal>()) LunaWindow.Instance.AddFrame(new NewProjectModal(saveAfter: false));
+            return false;
+        }
+        if (!ApplyDrafts()) return false;
+        if (_movieRef == null)
+        {
+            try
+            {
+                project.SetUiFiles(new Dictionary<string, byte[]>(_added) { [_movieName] = _movie.Write() });
+                SaveMod();
+                _moviePath = null;
+                _dirty = false;
+                _status = LM.Get("GUI_UiEditor_SavedOwn", _movieName, project.Name);
+                return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status = e.Message; return false; }
+        }
+        string folder = _movieRef.EntryPath[..(_movieRef.EntryPath.LastIndexOf('/') + 1)];
+        var replaced = new Dictionary<string, byte[]> { [_movieRef.EntryPath] = _movie.Write() };
+        var additions = new Dictionary<string, byte[]>();
+        foreach (var (file, bytes) in _added) (GameMovies.ReadBeside(_movieRef, file) != null ? replaced : additions)[folder + file] = bytes;
+        var result = project.Sink.WriteArchive(_movieRef.ArchivePath, replaced, additions);
         _status = result.Summary;
         if (result.Succeeded) _dirty = false;
+        return result.Succeeded;
+    }
+
+    /// <summary>Drops unsaved changes.</summary>
+    public void Revert()
+    {
+        if (!Unsaved) return;
+        if (_movieRef != null) { OpenGame(_movieRef); return; }
+        if (_project?.UiFile(_movieName) != null) { OpenOwn(_movieName); return; }
+        _movie = null;
+        _dirty = false;
+        _drafts.Clear();
+        _open = null;
     }
 
     private void SaveFile()
     {
-        if (_movie == null) return;
-        string? folder = Pick.Folder(_moviePath != null ? Path.GetDirectoryName(_moviePath)! : "");
-        if (folder == null) return;
-        string name = _movieRef?.Name ?? Path.GetFileName(_moviePath) ?? "movie.swf";
-        string path = Path.Combine(folder, name);
-        if (File.Exists(path)) Backups.Create(path);
-        File.WriteAllBytes(path, _movie.Write());
-        _status = path;
-    }
-
-    // ---- Library ------------------------------------------------------------------------------------------------
-
-    private void DrawLibrary()
-    {
-        var lib = _library!;
-        ImGui.SetNextItemWidth(-1);
-        ImGui.InputTextWithHint("##ui_filter", LM.Get("GUI_UiEditor_Filter"), ref _filter, 128);
-        ImGui.Checkbox(LM.Get("GUI_UiEditor_ExportedOnly"), ref _exportedOnly);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_UiEditor_ExportedOnlyTip"));
-        ImGui.Separator();
-        if (ImGui.Selectable($"{Icons.Home}  _root", _timeline == 0)) SetTimeline(0);
-        foreach (var (id, tag) in lib.Characters.OrderBy(kv => lib.Exports.TryGetValue(kv.Key, out var n) ? n : "~" + kv.Key.ToString("D5")))
+        if (_movie == null || Pick.Folder(_moviePath != null ? Path.GetDirectoryName(_moviePath)! : "") is not { } folder || !ApplyDrafts()) return;
+        try
         {
-            bool exported = lib.Exports.TryGetValue(id, out var name);
-            if (_exportedOnly && !exported) continue;
-            string label = lib.Describe(id);
-            if (_filter.Length > 0 && !label.Contains(_filter, StringComparison.OrdinalIgnoreCase)) continue;
-            string icon = tag.Kind switch
+            foreach (var (file, bytes) in _added.Append(new(_movieName, _movie.Write())))
             {
-                SwfTagCode.DefineSprite => Icons.LayerGroup,
-                SwfTagCode.DefineEditText or SwfTagCode.DefineText or SwfTagCode.DefineText2 => Icons.Font,
-                SwfTagCode.GfxDefineExternalImage => Icons.Image,
-                _ => Icons.Shapes,
-            };
-            if (ImGui.Selectable($"{icon}  {label}##sym{id}", _selectedSymbol == id || _timeline == id, ImGuiSelectableFlags.AllowDoubleClick))
-            {
-                _selectedSymbol = id;
-                if (tag.Kind == SwfTagCode.DefineSprite) SetTimeline(id);
-                else _redraw = true;
+                string path = Path.Combine(folder, file);
+                if (File.Exists(path)) Backups.Create(path);
+                File.WriteAllBytes(path, bytes);
             }
-            if (ImGui.BeginDragDropSource())
-            {
-                int payload = id;
-                unsafe { ImGui.SetDragDropPayload("UI_SYMBOL", &payload, sizeof(int)); }
-                ImGui.TextUnformatted(label);
-                ImGui.EndDragDropSource();
-            }
+            _status = Path.Combine(folder, _movieName);
         }
-    }
-
-    private void SetTimeline(int id)
-    {
-        _timeline = id;
-        _frame = 0;
-        _selected = null;
-        _scriptFor = -1;
-        _fit = true;
-        _redraw = true;
-    }
-
-    // ---- Stage ----------------------------------------------------------------------------------------------------
-
-    private List<SwfTag> Timeline => _library!.Timeline(_timeline);
-
-    private void DrawStage()
-    {
-        var timeline = Timeline;
-        int frames = SwfLibrary.FrameCount(timeline);
-        ImGui.SetNextItemWidth(Math.Max(120, ImGui.GetContentRegionAvail().X - 200));
-        if (ImGui.SliderInt("##ui_frame", ref _frame, 0, frames - 1, LM.Get("GUI_UiEditor_Frame", "%d", frames))) { _selected = null; _scriptFor = -1; _redraw = true; }
-        ImGui.SameLine();
-        var labels = SwfLibrary.Labels(timeline);
-        ImGui.SetNextItemWidth(-1);
-        if (ImGui.BeginCombo("##ui_labels", labels.LastOrDefault(l => l.Frame <= _frame).Label ?? LM.Get("GUI_UiEditor_Labels")))
-        {
-            foreach (var (frame, label) in labels)
-                if (ImGui.Selectable($"{label}  ({frame})##lbl{frame}{label}")) { _frame = frame; _selected = null; _scriptFor = -1; _redraw = true; }
-            ImGui.EndCombo();
-        }
-
-        var size = ImGui.GetContentRegionAvail();
-        if (size.X < 16 || size.Y < 16) return;
-        var origin = ImGui.GetCursorScreenPos();
-        ImGui.InvisibleButton("##ui_canvas", size, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle);
-        bool hovered = ImGui.IsItemHovered();
-        HandleDrop();
-
-        // What is shown: the stage of _root, or a symbol around its bounds.
-        SwfRect area = _timeline == 0 ? _movie!.Stage : _library!.Bounds(_timeline) ?? new SwfRect(-2000, 2000, -2000, 2000);
-        if (_timeline != 0 && (area.Width <= 0 || area.Height <= 0)) area = new SwfRect(-2000, 2000, -2000, 2000);
-        if (_fit)
-        {
-            _zoom = Math.Min(size.X / (area.Width / 20f), size.Y / (area.Height / 20f)) * 0.95f;
-            _pan = Vector2.Zero;
-            _fit = false;
-            _redraw = true;
-        }
-        if (hovered && ImGui.GetIO().MouseWheel != 0)
-        {
-            _zoom = Math.Clamp(_zoom * (ImGui.GetIO().MouseWheel > 0 ? 1.15f : 1 / 1.15f), 0.05f, 20f);
-            _redraw = true;
-        }
-        if (hovered && ImGui.IsMouseDragging(ImGuiMouseButton.Middle))
-        {
-            _pan += ImGui.GetIO().MouseDelta;
-            _redraw = true;
-        }
-
-        var stagePx = new Vector2(area.Width / 20f, area.Height / 20f) * _zoom;
-        var topLeft = origin + (size - stagePx) / 2 + _pan;
-        // Twips → canvas pixels (relative to the canvas origin).
-        _view = Matrix3x2.CreateTranslation(-area.XMin, -area.YMin) * Matrix3x2.CreateScale(_zoom / 20f) * Matrix3x2.CreateTranslation(topLeft - origin);
-
-        int w = Math.Max(1, (int)size.X), h = Math.Max(1, (int)size.Y);
-        if (_redraw || _stageSize != new Vector2(w, h)) RenderImage(w, h);
-
-        var dl = ImGui.GetWindowDrawList();
-        dl.AddImage(_image, origin, origin + new Vector2(w, h), Vector2.UnitY, Vector2.UnitX);
-        dl.AddRect(topLeft, topLeft + stagePx, ImGui.GetColorU32(new Vector4(1, 1, 1, 0.25f)));
-        dl.PushClipRect(origin, origin + size, true);
-        foreach (var t in _texts) DrawText(dl, origin, t);
-        foreach (var hit in _hits)
-        {
-            bool sel = ReferenceEquals(hit.Object.Source, _selected?.Source) && hit.Object.Depth == _selected?.Depth;
-            if (sel) dl.AddRect(origin + hit.Min, origin + hit.Max, ImGui.GetColorU32(new Vector4(0.3f, 0.8f, 1f, 1f)), 0, ImDrawFlags.None, 2f);
-        }
-        dl.PopClipRect();
-
-        var mouse = ImGui.GetMousePos() - origin;
-        if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-        {
-            var hit = _hits.LastOrDefault(x => mouse.X >= x.Min.X && mouse.Y >= x.Min.Y && mouse.X <= x.Max.X && mouse.Y <= x.Max.Y);
-            Select(hit?.Object);
-            if (_selected != null) { _dragFrom = mouse; _dragStart = _selected.Matrix; }
-        }
-        if (_dragFrom is { } from && _selected?.Source != null)
-        {
-            if (ImGui.IsMouseDown(ImGuiMouseButton.Left))
-            {
-                var d = (mouse - from) * 20f / _zoom;
-                if (d.LengthSquared() > 0.5f)
-                {
-                    var m = _dragStart with { TranslateX = _dragStart.TranslateX + (int)d.X, TranslateY = _dragStart.TranslateY + (int)d.Y };
-                    if (m != _selected.Matrix) SetMatrix(_selected, m);
-                }
-            }
-            else _dragFrom = null;
-        }
-        if (hovered && ImGui.IsKeyPressed(ImGuiKey.F)) _fit = true;
-        if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && ImGui.IsKeyPressed(ImGuiKey.Delete) && _selected != null) RemoveSelected();
-    }
-
-    private static void DrawText(ImDrawListPtr dl, Vector2 origin, SwfTextItem t)
-    {
-        if (t.Text.Length == 0 || t.Size < 3) return;
-        var font = ImGui.GetFont();
-        float size = Math.Clamp(t.Size * 0.95f, 4f, 200f);
-        var min = origin + t.Min;
-        var max = origin + t.Max;
-        var textSize = ImGui.CalcTextSize(t.Text) * (size / ImGui.GetFontSize());
-        float x = t.Align switch { 1 => max.X - textSize.X, 2 => (min.X + max.X - textSize.X) / 2, _ => min.X };
-        unsafe { dl.AddText(font, size, new Vector2(x, min.Y), ImGui.GetColorU32(t.Color), t.Text); }
-    }
-
-    private void RenderImage(int w, int h)
-    {
-        _redraw = false;
-        _stageSize = new Vector2(w, h);
-        var renderer = new SwfRenderer(_library!, Bitmap);
-        var background = new Vector4(0.08f, 0.08f, 0.1f, 1f);
-        byte[] pixels;
-        if (_timeline == 0 || _library!.Characters.TryGetValue(_timeline, out var t) && t.Kind == SwfTagCode.DefineSprite)
-            pixels = renderer.Render(_timeline, _frame, w, h, _view, background);
-        else pixels = renderer.RenderCharacter(_timeline, w, h, _view, background);
-        _texts = [.. renderer.Texts];
-        _hits = [.. renderer.Hits];
-        var window = LunaWindow.Instance;
-        Release();
-        _gpu = new GpuTexture(window.GraphicsDevice, (uint)w, (uint)h, pixels, mipmap: false);
-        _image = window.imGuiController.GetOrCreateImGuiBinding(window.GraphicsDevice.ResourceFactory, _gpu.DeviceTexture);
-    }
-
-    private void Select(SwfDisplayObject? o)
-    {
-        _selected = o;
-        _redraw = false;
-    }
-
-    private void HandleDrop()
-    {
-        if (!ImGui.BeginDragDropTarget()) return;
-        var payload = ImGui.AcceptDragDropPayload("UI_SYMBOL");
-        unsafe
-        {
-            if (!payload.IsNull && payload.Data != null)
-            {
-                int id = BitConverter.ToInt32(new ReadOnlySpan<byte>(payload.Data, 4));
-                var mouse = ImGui.GetMousePos() - ImGui.GetItemRectMin();
-                if (Matrix3x2.Invert(_view, out var inv))
-                {
-                    var at = Vector2.Transform(mouse, inv);
-                    AddInstance(id, (int)at.X, (int)at.Y);
-                }
-            }
-        }
-        ImGui.EndDragDropTarget();
-    }
-
-    // ---- Edits ------------------------------------------------------------------------------------------------------
-
-    private void SetMatrix(SwfDisplayObject o, SwfMatrix m)
-    {
-        if (o.Source == null) return;
-        var p = SwfPlace.Parse(o.Source);
-        p.Matrix = m;
-        p.WriteInto(o.Source);
-        o.Matrix = m;
-        Changed();
-    }
-
-    private void AddInstance(int characterId, int x, int y)
-    {
-        var timeline = Timeline;
-        var list = SwfLibrary.DisplayList(timeline, _frame);
-        int depth = list.Count == 0 ? 1 : list.Keys.Max() + 1;
-        var place = new SwfPlace { Depth = depth, CharacterId = characterId, Matrix = SwfMatrix.Identity with { TranslateX = x, TranslateY = y } };
-        if (_library!.Exports.TryGetValue(characterId, out var name)) place.Name = $"{name}{depth}";
-        var tag = place.ToTag();
-        timeline.Insert(SwfLibrary.FrameEnd(timeline, _frame), tag);
-        Changed();
-        _selected = SwfLibrary.DisplayList(timeline, _frame).GetValueOrDefault(depth);
-    }
-
-    private void RemoveSelected()
-    {
-        if (_selected?.Source == null) return;
-        var timeline = Timeline;
-        int index = SwfLibrary.FrameEnd(timeline, _frame);
-        timeline.Insert(index, new SwfTag { Code = (int)SwfTagCode.RemoveObject2, Body = [(byte)_selected.Depth, (byte)(_selected.Depth >> 8)] });
-        _selected = null;
-        Changed();
-    }
-
-    // ---- Inspector -----------------------------------------------------------------------------------------------------
-
-    private void DrawInspector()
-    {
-        if (!ImGui.BeginTabBar("##ui_inspector_tabs")) return;
-        if (ImGui.BeginTabItem(LM.Get("GUI_UiEditor_Properties")))
-        {
-            DrawProperties();
-            ImGui.EndTabItem();
-        }
-        if (ImGui.BeginTabItem(LM.Get("GUI_UiEditor_ActionScript")))
-        {
-            DrawActions();
-            ImGui.EndTabItem();
-        }
-        ImGui.EndTabBar();
-    }
-
-    private void DrawProperties()
-    {
-        var lib = _library!;
-        ImGui.TextDisabled($"{_movie!.Signature} v{_movie.Version}  {_movie.Stage.Width / 20}×{_movie.Stage.Height / 20}  {_movie.Fps:0} fps");
-        ImGui.TextDisabled(LM.Get("GUI_UiEditor_Counts", lib.Characters.Count, lib.Exports.Count));
-        ImGui.Separator();
-
-        if (_selected is not { } o)
-        {
-            ImGui.TextDisabled(LM.Get("GUI_UiEditor_NoSelection"));
-            DrawInstanceList();
-            return;
-        }
-        ImGui.TextUnformatted(lib.Describe(o.CharacterId));
-        ImGui.TextDisabled(LM.Get("GUI_UiEditor_Depth", o.Depth));
-        if (o.Source == null) return;
-        var place = SwfPlace.Parse(o.Source);
-        string name = place.Name ?? o.Name ?? "";
-        if (ImGui.InputText(LM.Get("GUI_UiEditor_InstanceName"), ref name, 128, ImGuiInputTextFlags.EnterReturnsTrue))
-        {
-            place.Name = name.Length > 0 ? name : null;
-            place.WriteInto(o.Source);
-            o.Name = place.Name;
-            Changed();
-        }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_UiEditor_InstanceNameTip"));
-
-        var m = o.Matrix;
-        var pos = new Vector2(m.TranslateX / 20f, m.TranslateY / 20f);
-        if (ImGui.DragFloat2(LM.Get("GUI_UiEditor_Position"), ref pos, 1f)) SetMatrix(o, m with { TranslateX = (int)(pos.X * 20), TranslateY = (int)(pos.Y * 20) });
-        float sx = new Vector2(m.ScaleX, m.Skew0).Length(), sy = new Vector2(m.Skew1, m.ScaleY).Length();
-        float rot = MathF.Atan2(m.Skew0, m.ScaleX) * 180f / MathF.PI;
-        var scale = new Vector2(sx, sy) * 100f;
-        bool changed = ImGui.DragFloat2(LM.Get("GUI_UiEditor_Scale"), ref scale, 0.5f);
-        changed |= ImGui.DragFloat(LM.Get("GUI_UiEditor_Rotation"), ref rot, 0.5f);
-        if (changed)
-        {
-            float r = rot * MathF.PI / 180f, c = MathF.Cos(r), s = MathF.Sin(r);
-            SetMatrix(o, m with { ScaleX = c * scale.X / 100f, Skew0 = s * scale.X / 100f, Skew1 = -s * scale.Y / 100f, ScaleY = c * scale.Y / 100f });
-        }
-        var cx = o.ColorTransform;
-        float alpha = cx.MulA / 2.56f;
-        if (ImGui.SliderFloat(LM.Get("GUI_UiEditor_Alpha"), ref alpha, 0, 100, "%.0f%%"))
-        {
-            place.ColorTransform = cx with { MulA = (int)(alpha * 2.56f) };
-            place.WriteInto(o.Source);
-            o.ColorTransform = place.ColorTransform.Value;
-            Changed();
-        }
-        if (ImGui.Button(ImGuiPlus.Label(Icons.Trash, LM.Get("GUI_UiEditor_Remove")))) RemoveSelected();
-
-        if (lib.Characters.TryGetValue(o.CharacterId, out var tag) && tag.Kind == SwfTagCode.DefineEditText)
-        {
-            ImGui.SeparatorText(LM.Get("GUI_UiEditor_TextField"));
-            DrawEditText(tag);
-        }
-        else if (lib.Characters.TryGetValue(o.CharacterId, out var sprite) && sprite.Kind == SwfTagCode.DefineSprite)
-        {
-            if (ImGui.Button(ImGuiPlus.Label(Icons.ArrowRight, LM.Get("GUI_UiEditor_OpenSymbol")))) SetTimeline(o.CharacterId);
-        }
-    }
-
-    private void DrawInstanceList()
-    {
-        ImGui.SeparatorText(LM.Get("GUI_UiEditor_Instances"));
-        foreach (var o in SwfLibrary.DisplayList(Timeline, _frame).Values)
-        {
-            string label = $"{o.Depth}: {(o.Name != null ? o.Name + " - " : "")}{_library!.Describe(o.CharacterId)}";
-            if (ImGui.Selectable(label + $"##inst{o.Depth}")) Select(o);
-        }
-    }
-
-    private void DrawEditText(SwfTag tag)
-    {
-        var e = SwfEditText.Parse(tag.Body);
-        bool edited = false;
-        string variable = e.VariableName;
-        if (ImGui.InputText(LM.Get("GUI_UiEditor_Variable"), ref variable, 128)) { e.VariableName = variable; edited = true; }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_UiEditor_VariableTip"));
-        string text = e.InitialText ?? "";
-        if (ImGui.InputTextMultiline(LM.Get("GUI_UiEditor_Text"), ref text, 4096, new Vector2(-1, 60))) { e.InitialText = text.Length > 0 ? text : null; edited = true; }
-        var colour = (e.Color ?? new SwfColor(255, 255, 255, 255)).ToVector();
-        if (ImGui.ColorEdit4(LM.Get("GUI_UiEditor_Colour"), ref colour)) { e.Color = SwfColor.FromVector(colour); edited = true; }
-        if (e.FontId != null || e.FontClass != null)
-        {
-            float height = e.FontHeight / 20f;
-            if (ImGui.DragFloat(LM.Get("GUI_UiEditor_FontSize"), ref height, 0.25f, 1f, 200f)) { e.FontHeight = (int)(height * 20); edited = true; }
-            ImGui.TextDisabled(e.FontId is { } font ? _library!.Describe(font) : e.FontClass);
-        }
-        bool html = e.Html;
-        if (ImGui.Checkbox("HTML", ref html)) { e.Html = html; edited = true; }
-        if (!edited) return;
-        tag.Body = e.Write();
-        Changed();
-    }
-
-    // ---- ActionScript ---------------------------------------------------------------------------------------------------
-
-    /// <summary>The script shown: the selected symbol's #initclip (DoInitAction), else the frame's DoAction.</summary>
-    private SwfTag? ScriptTag()
-    {
-        if (_timeline != 0)
-        {
-            var init = _movie!.Tags.FirstOrDefault(t => t.Kind == SwfTagCode.DoInitAction && t.CharacterId == _timeline);
-            if (init != null && _frame == 0) return init;
-        }
-        return SwfLibrary.FrameActions(Timeline, _frame).FirstOrDefault();
-    }
-
-    private void DrawActions()
-    {
-        var tag = ScriptTag();
-        int key = HashCode.Combine(tag, _timeline, _frame);
-        if (key != _scriptFor)
-        {
-            _scriptFor = key;
-            _scriptError = null;
-            _script = tag == null ? "" : As2.Disassemble(tag.Body, tag.Kind == SwfTagCode.DoInitAction ? 2 : 0);
-        }
-        ImGui.TextDisabled(tag == null ? LM.Get("GUI_UiEditor_NoScript")
-            : tag.Kind == SwfTagCode.DoInitAction ? LM.Get("GUI_UiEditor_InitScript") : LM.Get("GUI_UiEditor_FrameScript", _frame));
-        if (tag != null)
-        {
-            ImGui.InputTextMultiline("##ui_pcode", ref _script, 1 << 20, new Vector2(-1, ImGui.GetContentRegionAvail().Y * 0.55f), ImGuiInputTextFlags.AllowTabInput);
-            if (ImGui.Button(LM.Get("GUI_UiEditor_Assemble")))
-            {
-                try
-                {
-                    byte[] code = As2.Assemble(_script);
-                    tag.Body = tag.Kind == SwfTagCode.DoInitAction ? [tag.Body[0], tag.Body[1], .. code] : code;
-                    _scriptError = null;
-                    _scriptFor = -1;
-                    Changed();
-                }
-                catch (As2.AssembleException e) { _scriptError = e.Message; }
-            }
-        }
-        ImGui.SeparatorText(LM.Get("GUI_UiEditor_AddScript"));
-        ImGui.InputTextMultiline("##ui_as2", ref _source, 1 << 20, new Vector2(-1, Math.Max(80, ImGui.GetContentRegionAvail().Y - 60)), ImGuiInputTextFlags.AllowTabInput);
-        if (ImGui.Button(LM.Get("GUI_UiEditor_Compile")))
-        {
-            try
-            {
-                byte[] code = As2Compiler.Compile(_source);
-                var timeline = Timeline;
-                timeline.Insert(SwfLibrary.FrameEnd(timeline, _frame), new SwfTag { Code = (int)SwfTagCode.DoAction, Body = code });
-                _scriptError = null;
-                _scriptFor = -1;
-                Changed();
-            }
-            catch (Exception e) when (e is As2Compiler.CompileException or As2.AssembleException) { _scriptError = e.Message; }
-        }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(LM.Get("GUI_UiEditor_CompileTip"));
-        if (_scriptError != null) ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), _scriptError);
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status = e.Message; }
     }
 }

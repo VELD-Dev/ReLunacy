@@ -32,10 +32,46 @@ public sealed class UiPatch
     public List<UiInjection> Injections = [];
     /// <summary>Movies by path in the mod folder (ui/luna_mods.swf).</summary>
     public Dictionary<string, SwfMovie> Movies = [];
+    /// <summary>Other files the movies load, by path in the mod folder (ui/picture.tga).</summary>
+    public Dictionary<string, byte[]> Files = [];
     /// <summary>Retail movie file name → path of its replacement in <see cref="Movies"/>.</summary>
     public Dictionary<string, string> Overrides = [];
     /// <summary>Language code (en, fr...) → key → text.</summary>
     public Dictionary<string, Dictionary<string, string>> Strings = [];
+
+    /// <summary>Everything a project does to the UI: the game's movies it changed, whole, and its own movies, each over its
+    /// screen, with the pictures both load.</summary>
+    public static UiPatch FromProject(Projects.LunaProject project)
+    {
+        var mod = project.UiMod;
+        var patch = new UiPatch { Guid = mod.Guid, Name = project.Name };
+        static bool IsMovie(string path) => path.EndsWith(".swf", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase);
+        static string Folder(string path) => path[..(path.LastIndexOf('/') + 1)];
+        foreach (var archive in project.Archives())
+        {
+            var movies = archive.Entries.Where(e => IsMovie(e.Path)).ToList();
+            var folders = movies.Select(m => Folder(m.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in archive.Entries)
+            {
+                bool movie = IsMovie(entry.Path);
+                if (!movie && !(entry.Path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase) && folders.Contains(Folder(entry.Path)))) continue;
+                if (project.Read(project.Absolute(archive.Path), entry.Path) is not { } bytes) continue;
+                string path = "ui/" + Path.GetFileName(entry.Path);
+                if (!movie) { patch.Files[path] = bytes; continue; }
+                patch.Movies[path] = SwfMovie.Parse(bytes);
+                patch.Overrides["/" + entry.Path.TrimStart('/')] = path;
+            }
+        }
+        foreach (string file in project.UiFiles())
+        {
+            byte[] bytes = project.UiFile(file)!;
+            string path = "ui/" + file;
+            if (!IsMovie(file)) { patch.Files[path] = bytes; continue; }
+            patch.Movies[path] = SwfMovie.Parse(bytes);
+            if (mod.Screens.GetValueOrDefault(file) is { Length: > 0 } screen) patch.Injections.Add(new UiInjection(screen, path));
+        }
+        return patch;
+    }
 
     public JsonObject UiBlock()
     {
@@ -84,6 +120,15 @@ public sealed class UiPatch
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             if (File.Exists(full)) Backups.Create(full);
             File.WriteAllBytes(full, movie.Write());
+            written.Add(full);
+        }
+
+        foreach (var (path, bytes) in Files)
+        {
+            string full = Path.Combine(modFolder, path.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            if (File.Exists(full)) Backups.Create(full);
+            File.WriteAllBytes(full, bytes);
             written.Add(full);
         }
 

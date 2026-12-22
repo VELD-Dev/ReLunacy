@@ -74,6 +74,14 @@ public sealed class SwfShape
         return shape;
     }
 
+    /// <summary>A font's glyph: shape records alone, their single fill the text's colour.</summary>
+    internal static SwfShape ParseGlyph(SwfReader r)
+    {
+        var shape = new SwfShape();
+        ReadRecords(r, shape, 1, [new SwfFillStyle()], [], morph: true, curveSteps: 5);
+        return shape;
+    }
+
     private static List<SwfFillStyle> ReadFillStyles(SwfReader r, int version)
     {
         int count = r.U8();
@@ -140,7 +148,7 @@ public sealed class SwfShape
         return list;
     }
 
-    private static void ReadRecords(SwfReader r, SwfShape shape, int version, List<SwfFillStyle> fills, List<SwfLineStyle> lines, bool morph)
+    private static void ReadRecords(SwfReader r, SwfShape shape, int version, List<SwfFillStyle> fills, List<SwfLineStyle> lines, bool morph, int curveSteps = 24)
     {
         int fillBits = (int)r.UB(4), lineBits = (int)r.UB(4);
         var fillEdges = new Dictionary<SwfFillStyle, List<Vector2>>();
@@ -219,7 +227,7 @@ public sealed class SwfShape
                 var to = new Vector2(x, y);
                 // Enough segments to stay within about a pixel.
                 float len = Vector2.Distance(from, c) + Vector2.Distance(c, to);
-                int steps = Math.Clamp((int)(len / 60f), 2, 24);
+                int steps = Math.Clamp((int)(len / 60f), 2, curveSteps);
                 var prev = from;
                 for (int i = 1; i <= steps; i++)
                 {

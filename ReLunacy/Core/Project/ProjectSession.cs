@@ -46,7 +46,8 @@ internal static class ProjectSession
 
     public static bool HasPendingFiles => LunaWindow.Instance.GetFirstFrame<LuaEnvironmentFrame>()?.Dirty == true
         || LunaWindow.Instance.GetFirstFrame<TextTablesFrame>()?.Dirty == true
-        || LunaWindow.Instance.GetFirstFrame<ScriptGraphFrame>()?.Dirty == true;
+        || LunaWindow.Instance.GetFirstFrame<ScriptGraphFrame>()?.Dirty == true
+        || LunaWindow.Instance.GetFirstFrame<UiEditorFrame>()?.Dirty == true;
 
     public static bool Dirty => Current != null && (HasUnsavedEdits || HasPendingFiles);
 
@@ -55,7 +56,8 @@ internal static class ProjectSession
         bool text = LunaWindow.Instance.GetFirstFrame<TextTablesFrame>()?.Save() != false;
         bool lua = LunaWindow.Instance.GetFirstFrame<LuaEnvironmentFrame>()?.Save() != false;
         bool scripts = LunaWindow.Instance.GetFirstFrame<ScriptGraphFrame>()?.Save() != false;
-        return text && lua && scripts;
+        bool ui = LunaWindow.Instance.GetFirstFrame<UiEditorFrame>() is not { Dirty: true } editor || editor.Save();
+        return text && lua && scripts && ui;
     }
 
     public static void DiscardPendingFiles()
@@ -63,6 +65,7 @@ internal static class ProjectSession
         LunaWindow.Instance.GetFirstFrame<LuaEnvironmentFrame>()?.Revert();
         LunaWindow.Instance.GetFirstFrame<TextTablesFrame>()?.Revert();
         LunaWindow.Instance.GetFirstFrame<ScriptGraphFrame>()?.Revert();
+        LunaWindow.Instance.GetFirstFrame<UiEditorFrame>()?.Revert();
     }
 
     /// <summary>

@@ -65,6 +65,8 @@ public sealed class ProjectManifest
     public JsonObject Editor { get; set; } = new() { ["notes"] = "", ["bakeLights"] = new JsonArray(), ["importedAssets"] = new JsonArray() };
 }
 
+public sealed record ProjectUiMod(string Guid, string Folder, Dictionary<string, string> Screens);
+
 /// <summary>
 /// A ReLunacy project: a <c>.lunaproj</c> manifest and a <c>.lunaproj.d</c> folder beside it holding the entries the
 /// project changed (objects/, by their SHA-256) and pristine copies of the archives they belong to (pristine/, made
@@ -373,6 +375,69 @@ public sealed class LunaProject : IGameFileOverlay
             {
                 Manifest.Editor["luaDrafts"] = previous;
                 throw;
+            }
+            Revision++;
+        }
+    }
+
+    // ----- UI -----
+
+    private string UiFolder => Path.Combine(DataFolder, "ui");
+
+    /// <summary>The mod the project's UI exports as (editor data "ui"): its guid, its folder, and the screen each movie of
+    /// its own goes over.</summary>
+    public ProjectUiMod UiMod
+    {
+        get
+        {
+            lock (_lock)
+            {
+                var ui = Manifest.Editor["ui"] as JsonObject;
+                return new ProjectUiMod((string?)ui?["guid"] ?? "", (string?)ui?["folder"] ?? "",
+                    (ui?["screens"] as JsonObject)?.ToDictionary(s => s.Key, s => (string?)s.Value ?? "") ?? []);
+            }
+        }
+        set
+        {
+            lock (_lock)
+            {
+                var previous = Manifest.Editor["ui"];
+                Manifest.Editor["ui"] = new JsonObject
+                {
+                    ["guid"] = value.Guid, ["folder"] = value.Folder,
+                    ["screens"] = new JsonObject(value.Screens.Select(s => KeyValuePair.Create(s.Key, (JsonNode?)s.Value))),
+                };
+                try { Save(); }
+                catch
+                {
+                    Manifest.Editor["ui"] = previous;
+                    throw;
+                }
+                Revision++;
+            }
+        }
+    }
+
+    /// <summary>Movies made in the project, and the pictures they load: files of its own, no part of the game's archives.</summary>
+    public IReadOnlyList<string> UiFiles() =>
+        Directory.Exists(UiFolder) ? Directory.EnumerateFiles(UiFolder).Where(f => !f.EndsWith(".tmp")).Select(f => Path.GetFileName(f)).Order(StringComparer.OrdinalIgnoreCase).ToList() : [];
+
+    public byte[]? UiFile(string name)
+    {
+        string path = Path.Combine(UiFolder, Path.GetFileName(name));
+        return File.Exists(path) ? File.ReadAllBytes(path) : null;
+    }
+
+    public void SetUiFiles(IReadOnlyDictionary<string, byte[]> files)
+    {
+        lock (_lock)
+        {
+            Directory.CreateDirectory(UiFolder);
+            foreach (var (name, bytes) in files)
+            {
+                string path = Path.Combine(UiFolder, Path.GetFileName(name)), temporary = path + ".tmp";
+                File.WriteAllBytes(temporary, bytes);
+                File.Move(temporary, path, overwrite: true);
             }
             Revision++;
         }

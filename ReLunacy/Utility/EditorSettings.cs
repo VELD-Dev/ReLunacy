@@ -205,6 +205,9 @@ public class EditorSettings
     // Name of a Themes/<name>.json file for the Lua code editor. Missing or unreadable falls back
     // to the built-in defaults rather than leaving the editor unreadable.
     public string CodeEditorTheme = "dark";
+
+    /// <summary>Command the UI Editor opens scripts with; empty for the system default.</summary>
+    public string ExternalCodeEditor = "";
     // Scene-wide default texture filtering for the 3D view (AssetManager also supports per-texture
     // overrides, see AssetManager.SetTextureFiltering).
     public ReLunacy.Engine.Rendering.TextureFiltering TextureFiltering;

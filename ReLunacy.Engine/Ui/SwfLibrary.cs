@@ -26,6 +26,7 @@ public sealed class SwfLibrary
     public readonly Dictionary<int, (string Url, string Name)> Imports = [];
     public readonly Dictionary<int, SwfExternalImage> ExternalImages = [];
     private readonly Dictionary<int, SwfShape?> _shapes = [];
+    private readonly Dictionary<int, SwfFont?> _fonts = [];
 
     public SwfLibrary(SwfMovie movie)
     {
@@ -40,6 +41,7 @@ public sealed class SwfLibrary
         Imports.Clear();
         ExternalImages.Clear();
         _shapes.Clear();
+        _fonts.Clear();
         foreach (var (t, _) in Movie.AllTags())
         {
             if (SwfTags.Defines(t.Kind) && t.CharacterId is { } id) Characters[id] = t;
@@ -61,8 +63,8 @@ public sealed class SwfLibrary
                     for (int i = 0; i < n; i++) { int cid = r.U16(); Imports[cid] = (url, r.CString()); }
                     break;
                 }
-                case SwfTagCode.GfxDefineExternalImage:
-                    var img = SwfExternalImage.Parse(t.Body);
+                case SwfTagCode.GfxDefineExternalImage or SwfTagCode.GfxDefineExternalImage2:
+                    var img = t.Kind == SwfTagCode.GfxDefineExternalImage ? SwfExternalImage.Parse(t.Body) : SwfExternalImage.Parse2(t.Body);
                     ExternalImages[img.Id] = img;
                     break;
             }
@@ -90,6 +92,25 @@ public sealed class SwfLibrary
         }
         _shapes[id] = s;
         return s;
+    }
+
+    public SwfFont? Font(int id)
+    {
+        if (_fonts.TryGetValue(id, out var f)) return f;
+        f = null;
+        if (Characters.TryGetValue(id, out var t) && t.Kind is SwfTagCode.DefineFont2 or SwfTagCode.DefineFont3)
+        {
+            try { f = SwfFont.Parse(t); }
+            catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException) { }
+        }
+        return _fonts[id] = f;
+    }
+
+    /// <summary>The character exported under a name, any letter case.</summary>
+    public int? ByExport(string name)
+    {
+        foreach (var (id, n) in Exports) if (n.Equals(name, StringComparison.OrdinalIgnoreCase)) return id;
+        return null;
     }
 
     public void InvalidateShape(int id) => _shapes.Remove(id);

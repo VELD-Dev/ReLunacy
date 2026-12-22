@@ -257,7 +257,12 @@ public sealed class CodeEditorControl
         // backspace that joins two lines, or an accepted completion, changes the line count. Deciding
         // which lines to draw first and mutating afterwards indexed past the end of the document.
         HandleMouse(textOrigin, charWidth, lineHeight, deltaTime);
-        if (_focused) HandleKeyboard();
+        if (_focused)
+        {
+            var before = Caret;
+            HandleKeyboard();
+            if (Caret != before) _scrollToCaret = true;
+        }
 
         // Establishes the scroll extent, from the post-edit document so the scrollbar matches what
         // is about to be drawn.

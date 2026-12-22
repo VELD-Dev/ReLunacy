@@ -84,4 +84,16 @@ public static class Icons
     public const string Code = "\uf121";
     public const string Terminal = "\uf120";
     public const string Gamepad = "\uf11b";
+
+    // Editing
+    public const string Undo = "\uf2ea";  // rotate-left
+    public const string Redo = "\uf2f9";  // rotate-right
+    public const string Stop = "\uf04d";
+    public const string StepForward = "\uf051";
+    public const string Copy = "\uf0c5";
+    public const string Pen = "\uf304";
+    public const string Magnet = "\uf076";
+    public const string ArrowDown = "\uf063";
+    public const string Keyboard = "\uf11c";
+    public const string External = "\uf35d";  // up-right-from-square
 }

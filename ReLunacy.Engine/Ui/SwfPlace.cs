@@ -157,6 +157,9 @@ public sealed class SwfEditText
 /// <summary>GFx tag 1001: a bitmap the movie loads from a file next to it (format 13 = .tga).</summary>
 public sealed record SwfExternalImage(int Id, int Format, int Width, int Height, string ExportName, string FileName)
 {
+    /// <summary>DefineExternalImage2, All 4 One's and Into the Nexus's: a wider id, otherwise the same.</summary>
+    public static SwfExternalImage Parse2(byte[] body) => Parse([body[0], body[1], .. body[4..]]);
+
     public static SwfExternalImage Parse(byte[] body)
     {
         var r = new SwfReader(body);
