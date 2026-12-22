@@ -34,6 +34,8 @@
     <img alt="GitHub License" src="https://img.shields.io/github/license/VELD-Dev/ReLunacy?style=for-the-badge">
     <img alt="GitHub Release" src="https://img.shields.io/github/v/release/VELD-Dev/ReLunacy?style=for-the-badge&color=00DD00">
     <img alt="GitHub Downloads (all assets, all releases)" src="https://img.shields.io/github/downloads/VELD-Dev/ReLunacy/total?style=for-the-badge&label=tot.%20downloads&color=7E7EDD">
+    <br/>
+    <a href="https://discord.gg/HD8FKtawzp"><img alt="Discord" src="https://img.shields.io/discord/1577116318547837039?style=for-the-badge&logo=discord&logoColor=white&label=discord&color=5865F2&link=https%3A%2F%2Fdiscord.gg%2FHD8FKtawzp"></a>
 </p>
 
 <h2 id="disclaimer">⚠️ PC-Ports Disclaimer ⚠️</h2>
@@ -139,7 +141,7 @@ Mobys, Ties, UFrags, volumes and bounding spheres are toggled from the 3D view's
 Editing and saving currently only works on Resistance 2, A Crack in Time, All 4 One, Full Frontal Assault and Into the Nexus.
 
 - **Move objects**: select an object, then use the gizmo. `[W]`/`[Z]` (AZERTY keyboards) `[E]` `[R]` switch between move, rotate and scale, `[X]` switches between world and local space.
-- **Edit values**: the `Properties Inspector` shows the selected object's position, rotation, scale and variables (a.k.a. `pVars` or fields).
+- **Edit values**: the `Properties Inspector` shows the selected object's position, rotation, scale and variables (a.k.a. `pVars` or fieldshow).
 - **Add Mobys and Ties**: drag an asset from the `Asset Explorer` or `Assets Browser` into the 3D view.
 - **Add volumes, paths, controllers and more**: use the `Create` menu. New objects appear in the middle of the 3D view.
 - **Delete**: `[DEL]`.
