@@ -28,4 +28,6 @@ public interface IBangle
 {
     IReadOnlyList<IMesh> Meshes { get; }
     string? Name { get; }
+    /// <summary>Its index in the class file, which the bangle masks' bits count; -1 when unknown.</summary>
+    int Index => -1;
 }

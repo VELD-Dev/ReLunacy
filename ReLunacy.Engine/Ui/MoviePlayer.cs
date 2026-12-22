@@ -378,6 +378,8 @@ public sealed class MovieClip : DisplayNode
     public SwfBitmap? Image;
     /// <summary>A picture the preview couldn't find, by name.</summary>
     public string? MissingImage;
+    /// <summary>The img:// picture the clip shows, by name.</summary>
+    public string? ImageName;
     public MovieClip? Mask;
     private bool _loaded;
 
@@ -547,6 +549,7 @@ public sealed class MovieClip : DisplayNode
         foreach (var c in Children.Values.ToList()) Drop(c);
         Image = null;
         MissingImage = null;
+        ImageName = null;
         Drawing = null;
         _timeline = [];
         _frames = [(0, 0)];
@@ -869,8 +872,13 @@ public sealed class MoviePlayer
 
     private void Broadcast(string message)
     {
-        if (Vm.Global.Get(Vm, "Key") is AsObject key) Vm.CallMethodSafely(key, "broadcastMessage", message);
-        foreach (var c in Clips(Root).ToList()) if (!c.Removed && c.Slots.GetValueOrDefault(message)?.Value is AsFunction f) Vm.CallSafely(f, c);
+        // A clip listening to Key hears it once; one taken off the stage no longer does.
+        var listeners = Vm.Global.Get(Vm, "Key") is AsObject key && key.Get(Vm, "_listeners") is AsArray list ? list.Items.ToList() : [];
+        // Those there when the key goes down: a menu it opens doesn't hear it too.
+        var clips = Clips(Root).Where(c => !listeners.Contains(c)).ToList();
+        foreach (object? listener in listeners)
+            if (listener is AsObject o and not MovieClip { Removed: true }) Vm.CallMethodSafely(o, message);
+        foreach (var c in clips) if (!c.Removed && c.Slots.GetValueOrDefault(message)?.Value is AsFunction f) Vm.CallSafely(f, c);
     }
 
     // ---- Classes, pictures and movies
@@ -892,6 +900,7 @@ public sealed class MoviePlayer
         {
             string name = url[6..];
             clip.Unload();
+            clip.ImageName = name;
             clip.Image = Host.Image(name);
             clip.MissingImage = clip.Image == null ? name : null;
             return;
@@ -899,6 +908,29 @@ public sealed class MoviePlayer
         if (Host.OpenMovie(url) is not { } library) { clip.MissingImage = url; Vm.Trace($"loadMovie: \"{url}\" not found."); return; }
         if (!_loadedMovies.Contains(library)) { _loadedMovies.Add(library); RunInits(library); }
         clip.Load(library);
+    }
+
+    /// <summary>The game put another picture under a name: every clip showing it follows.</summary>
+    public void RefreshImage(string name)
+    {
+        void Visit(MovieClip clip)
+        {
+            if (string.Equals(clip.ImageName, name, StringComparison.OrdinalIgnoreCase))
+            {
+                clip.Image = Host.Image(name);
+                clip.MissingImage = clip.Image == null ? name : null;
+            }
+            foreach (var child in clip.Children.Values) if (child is MovieClip c) Visit(c);
+        }
+        Visit(Root);
+    }
+
+    /// <summary>Whether a clip shows the picture.</summary>
+    public bool Shows(string name)
+    {
+        bool Visit(MovieClip clip) => string.Equals(clip.ImageName, name, StringComparison.OrdinalIgnoreCase)
+            || clip.Children.Values.Any(child => child is MovieClip c && Visit(c));
+        return Visit(Root);
     }
 
     // ---- FSCommands

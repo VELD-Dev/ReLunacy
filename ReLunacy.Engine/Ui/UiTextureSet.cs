@@ -47,7 +47,22 @@ public sealed class UiTextureSet
     }
 
     /// <summary>The texture of an icon number, or null.</summary>
-    public SwfBitmap? Icon(int number) => number < _icons.Length && _icons[number] >= 0 ? Decode(_icons[number]) : null;
+    public SwfBitmap? Icon(int number) => number < _icons.Length && _icons[number] >= 0 && Decode(_icons[number]) is { } icon ? Stencil(icon) : null;
+
+    /// <summary>An opaque grey icon is a stencil the menus colour: white, as opaque as it is bright. Told by its pixels.</summary>
+    private static SwfBitmap Stencil(SwfBitmap icon)
+    {
+        byte[] rgba = icon.Rgba;
+        for (int i = 0; i < rgba.Length; i += 4)
+            if (rgba[i + 3] != 255 || Math.Abs(rgba[i] - rgba[i + 1]) > 24 || Math.Abs(rgba[i + 2] - rgba[i + 1]) > 24) return icon;
+        var white = new byte[rgba.Length];
+        for (int i = 0; i < rgba.Length; i += 4)
+        {
+            white[i] = white[i + 1] = white[i + 2] = 255;
+            white[i + 3] = rgba[i + 1];
+        }
+        return new SwfBitmap(icon.Width, icon.Height, white);
+    }
 
     public SwfBitmap? Decode(int index)
     {

@@ -228,9 +228,14 @@ public static class AssetCopier
             var textures = new List<PendingTexture>();
             var shared = new HashSet<uint>();
             var ids = new Dictionary<uint, uint>();
-            foreach (uint id in BoundIds(shader).Distinct())
+            Dictionary<uint, uint>? paths = null;
+            foreach (uint bound in BoundIds(shader).Distinct())
             {
+                uint id = bound;
                 int index = srcHigh.FindIndex(p => (uint)p.Tuid == id);
+                // As the game looks a texture up: by its id, else by its path's CRC, the high half of a TUID. Bound by its id from here on.
+                if (index < 0 && (paths ??= SlotPaths(shader)).TryGetValue(bound, out uint path) && (index = srcHigh.FindIndex(p => (uint)(p.Tuid >> 32) == path)) >= 0)
+                    ids[bound] = id = (uint)srcHigh[index].Tuid;
                 if (index < 0 || srcMeta == null || index >= srcMeta.Size / 4 || index >= srcLow.Count)
                 {
                     // The game's shared pool, which no level lists: bound as it is.
@@ -241,7 +246,7 @@ public static class AssetCopier
                 }
                 ulong full = srcHigh[index].Tuid;
                 if (levelTextures.TryGetValue(id, out ulong held) && held == full) continue;
-                if (renamed.TryGetValue(id, out var again)) { textures.Add(again); ids[id] = again.Id; continue; }
+                if (renamed.TryGetValue(id, out var again)) { textures.Add(again); ids[bound] = again.Id; continue; }
                 if (queued.TryGetValue(id, out var same) && same.Tuid == full) { textures.Add(same); continue; }
 
                 var texture = ReadTexture(src, srcLookup.AsSpan(srcMeta.Offset + 4 * index, 4), srcLow[index], srcHigh[index]);
@@ -251,7 +256,7 @@ public static class AssetCopier
                     while (fresh is 0 or 0xFFFFFFFF || !taken.Add(fresh)) fresh = fresh * 1664525u + 1013904223u;
                     texture = new PendingTexture { Tuid = full & 0xFFFFFFFF00000000UL | fresh, Copied = true, Texture = texture.Texture };
                     renamed[id] = texture;
-                    ids[id] = fresh;
+                    ids[bound] = fresh;
                     clashes++;
                 }
                 textures.Add(texture);
@@ -286,6 +291,24 @@ public static class AssetCopier
         var keys = IghwRelayout.Find(IghwRelayout.Sections(shader), 0x5A00);
         for (int k = 0; keys != null && k < keys.Size / 8; k++) list.Add(BinaryPrimitives.ReadUInt32BigEndian(shader[(keys.Offset + 8 * k)..]));
         return list;
+    }
+
+    /// <summary>The path CRC of each texture id a shader's 0x5D00 slots bind.</summary>
+    private static Dictionary<uint, uint> SlotPaths(byte[] shader)
+    {
+        var paths = new Dictionary<uint, uint>();
+        if (IghwRelayout.Find(IghwRelayout.Sections(shader), 0x5D00) is not { Size: > 0x10 } refs) return paths;
+        int count = (refs.Size - 0x10) / 8;
+        for (int s = 0; s < count; s++)
+        {
+            uint id = BinaryPrimitives.ReadUInt32BigEndian(shader.AsSpan(refs.Offset + 0x10 + 4 * s));
+            uint name = BinaryPrimitives.ReadUInt32BigEndian(shader.AsSpan(refs.Offset + 0x10 + 4 * (count + s)));
+            if (name == 0 || name >= shader.Length) continue;
+            var path = shader.AsSpan((int)name);
+            int end = path.IndexOf((byte)0);
+            if (end > 0) paths.TryAdd(id, InsomniacCrc32.Compute(path[..end]));
+        }
+        return paths;
     }
 
     /// <summary>The shader with texture ids changed in its 0x5A00 keys and its 0x5D00 slots (+0x10, one u32 per slot; the slots and their

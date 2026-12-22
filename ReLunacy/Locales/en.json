@@ -454,6 +454,8 @@
         "GUI_UiEditor_Pad": "Controller buttons",
         "GUI_UiEditor_StartScript": "Start script",
         "GUI_UiEditor_Language": "Language",
+        "GUI_UiEditor_Level": "Level the pictures are from.",
+        "GUI_UiEditor_ModelNeedsLevel": "Open a level to see the model",
         "GUI_UiEditor_Log": "Script messages",
         "GUI_UiEditor_Snap": "Snapping",
         "GUI_UiEditor_SnapObjects": "To objects",

@@ -1,3 +1,5 @@
+using ReLunacy.Core.Placement;
+using ReLunacy.Engine.Games;
 using System.Numerics;
 using ReLunacy.Engine.Rendering.Resources;
 using ReLunacy.Engine.Ui;
@@ -73,16 +75,43 @@ public sealed partial class UiEditorFrame
         _live = null;
         _redraw = true;
         _hits = [];
-        _player = new MoviePlayer(_movie!, _host!.ForPlayer(), _host.Fonts, _library);
+        _host!.Restart();
+        _model.Restart();
+        _player = new MoviePlayer(_movie!, _host.ForPlayer(GameCommand), _host.Fonts, _library);
         try
         {
             _player.Start();
             // The game sets a movie's variables, then calls its Init.
-            _startScript ??= _player.Vm.GetMember(_player.Root, "Init") is AsFunction ? "widescreen = true;\nInit();" : "";
+            _startScript ??= _player.Vm.GetMember(_player.Root, "Init") is not AsFunction ? ""
+                : Game == GameId.ACrackInTime ? CrackInTimeUi.StartScript(_movieName, _player.Vm.GetMember(_player.Root, "Debug") is AsFunction, _host.Localize)
+                : "widescreen = true;\nInit();";
+            // The game poses Ratchet for the profile itself.
+            if (Game == GameId.ACrackInTime && _movieName.Equals("profile.swf", StringComparison.OrdinalIgnoreCase)) _model.ShowProfile();
             if (_startScript.Length > 0) _player.Execute(_startScript);
         }
         catch (Exception e) when (e is As2Compiler.CompileException or As2.AssembleException or InvalidDataException) { _player.Vm.Trace(e.Message); }
         _playing = true;
+    }
+
+    private readonly UiModelRenderer _model = new();
+
+    /// <summary>FSCommands the game answers with pictures.</summary>
+    private bool GameCommand(string name, string args)
+    {
+        if (Game != GameId.ACrackInTime) return false;
+        if (!name.Equals("setDynamicImage", StringComparison.OrdinalIgnoreCase)) return _model.Command(name, args);
+        if (!int.TryParse(args, out int record)) return false;
+        _host!.SetDynamicImage(record);
+        _player?.RefreshImage("dynamicImage");
+        return true;
+    }
+
+    private void UpdateModel(double deltaTime)
+    {
+        if (_player is not { } player || !player.Shows(GameMovieHost.ModelImage) || _model.Update(deltaTime) is not { } image) return;
+        _host!.SetModel(image);
+        player.RefreshImage(GameMovieHost.ModelImage);
+        _redraw = true;
     }
 
     private void Show(bool preview)
@@ -177,6 +206,18 @@ public sealed partial class UiEditorFrame
             ImGui.EndCombo();
         }
         Tip("GUI_UiEditor_Language");
+        if (_host is { ShowsLevel: true })
+        {
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(150);
+            if (ImGui.BeginCombo("##ui_level", CrackInTimeUi.Levels[_level - 1].Level))
+            {
+                for (int i = 0; i < CrackInTimeUi.Levels.Count; i++)
+                    if (ImGui.Selectable(CrackInTimeUi.Levels[i].Level, i == _level - 1)) SetLevel(i + 1);
+                ImGui.EndCombo();
+            }
+            Tip("GUI_UiEditor_Level");
+        }
         var log = _player?.Vm.Log;
         if (log is not { Count: > 0 }) return;
         ImGui.SameLine();
@@ -186,6 +227,17 @@ public sealed partial class UiEditorFrame
         if (!ImGui.BeginPopup("##ui_log_popup")) return;
         foreach (string line in log.TakeLast(200)) ImGui.TextUnformatted(line);
         ImGui.EndPopup();
+    }
+
+    private int _level = 2;
+
+    /// <summary>The level the menus take their pictures from.</summary>
+    private void SetLevel(int level)
+    {
+        _level = level;
+        _host!.Level = level;
+        foreach (string name in new[] { "overviewbg", "inventorybg", "levelPreview", "dynamicImage" }) _player?.RefreshImage(name);
+        _redraw = true;
     }
 
     private void Press(int code)
@@ -287,6 +339,7 @@ public sealed partial class UiEditorFrame
         _view = Matrix3x2.CreateScale(_zoom / 20f) * Matrix3x2.CreateTranslation(_pan);
 
         if (_preview && _playing && _player != null && _player.Advance(deltaTime)) _redraw = true;
+        if (_preview) UpdateModel(deltaTime);
         UpdateImage(Math.Max(1, (int)size.X), Math.Max(1, (int)size.Y));
 
         var dl = ImGui.GetWindowDrawList();
@@ -319,7 +372,7 @@ public sealed partial class UiEditorFrame
         foreach (var child in clip.Children.Values.OfType<MovieClip>())
         {
             if (!child.Visible) continue;
-            if (child.MissingImage is { } name) dl.AddText(_canvas + Vector2.Transform(Vector2.Zero, child.GlobalMatrix() * _view) + new Vector2(6, 6 + 16 * row++), ImGui.GetColorU32(ImGuiCol.TextDisabled), $"{Icons.Image}  {name}");
+            if (child.MissingImage is { } name) dl.AddText(_canvas + Vector2.Transform(Vector2.Zero, child.GlobalMatrix() * _view) + new Vector2(6, 6 + 16 * row++), ImGui.GetColorU32(ImGuiCol.TextDisabled), $"{Icons.Image}  {(name == GameMovieHost.ModelImage && _model.NeedsLevel ? LM.Get("GUI_UiEditor_ModelNeedsLevel") : name)}");
             else NameMissing(dl, child, row);
         }
     }

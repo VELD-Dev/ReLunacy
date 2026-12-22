@@ -66,7 +66,7 @@ public sealed class ThumbnailService
     }
 
     /// <summary>What one offscreen render draws.</summary>
-    private sealed class Scene
+    internal sealed class Scene
     {
         public readonly List<float[]> Vertices = [];
         public readonly List<uint[]> Indices = [];
@@ -499,7 +499,8 @@ public sealed class ThumbnailService
     // --- Rendering ---------------------------------------------------------------------------------
 
     /// <summary>What the slot's render draws; its textures are queued for upload here. Null when there is nothing.</summary>
-    private Scene? Gather(Slot slot, LevelData level, AssetManager assets)
+    /// <param name="shownBangles">Only these of a Moby's bangles, at full resolution.</param>
+    private Scene? Gather(Slot slot, LevelData level, AssetManager assets, ulong? shownBangles = null)
     {
         var scene = new Scene();
         var materialSlots = new Dictionary<RenderMaterial, int>(ReferenceEqualityComparer.Instance);
@@ -526,13 +527,18 @@ public sealed class ThumbnailService
 
         void Detached(IEnumerable<IMesh> meshes)
         {
-            using var low = assets.LowResolutionBuilds();
+            using var low = shownBangles != null ? null : assets.LowResolutionBuilds();
             foreach (var (vertices, indices, material) in assets.BuildDetachedGeometry(meshes))
             {
                 scene.Vertices.Add(vertices);
                 scene.Indices.Add(indices);
                 scene.Instances.Add((scene.Vertices.Count - 1, Material(material), Matrix4x4.Identity));
             }
+        }
+
+        IEnumerable<IMesh> MobyMeshes(Engine.Assets.Mobys.Moby moby)
+        {
+            return moby.Bangles.Where(b => shownBangles is not { } shown || b.Index is < 0 or > 63 || (shown >> b.Index & 1) != 0).SelectMany(b => b.Meshes);
         }
 
         var key = slot.Key;
@@ -542,7 +548,7 @@ public sealed class ThumbnailService
             if (LunaWindow.Instance.Reader is not { } reader) return null;
             reader.Preview(copy, found => Detached(found switch
             {
-                Engine.Assets.Mobys.Moby m => m.Bangles.SelectMany(b => b.Meshes),
+                Engine.Assets.Mobys.Moby m => MobyMeshes(m),
                 Engine.Assets.Ties.Tie t => t.Meshes,
                 _ => [],
             }));
@@ -551,10 +557,10 @@ public sealed class ThumbnailService
         switch (key.Kind)
         {
             case AssetKind.Moby:
-                if (assets.Mobys.TryGetValue(key.Id, out var models))
+                if (shownBangles == null && assets.Mobys.TryGetValue(key.Id, out var models))
                     foreach (var model in models) foreach (var mesh in model.Meshes) Registered(mesh, mesh.Material, Matrix4x4.Identity);
                 else if (level.MobyLibrary.Get(key.Id) is { } moby)
-                    Detached(moby.Bangles.SelectMany(b => b.Meshes));
+                    Detached(MobyMeshes(moby));
                 break;
             case AssetKind.Tie:
                 if (assets.Ties.TryGetValue(key.Id, out var tieModel))
@@ -598,21 +604,30 @@ public sealed class ThumbnailService
         return scene.Instances.Count > 0 ? scene : null;
     }
 
-    private ThumbnailImage? Render(LunaWindow window, AssetManager assets, Scene scene, AssetKind kind)
+    /// <summary>What a Moby class draws with these bangles, for a render of the caller's own; <paramref name="copy"/> is the class as another level's
+    /// (<see cref="GameAssetCopies.ReadForPreview"/>). Its textures are queued for upload.</summary>
+    internal Scene? MobyScene(ulong tuid, ulong bangles, Engine.Packing.AssetCopy? copy, LevelData level, AssetManager assets) =>
+        Gather(new Slot(new AssetKey(AssetKind.Moby, tuid)) { Copy = copy }, level, assets, shownBangles: bangles);
+
+    internal static VulkanRenderer CreateRenderer(LunaWindow window, AssetManager assets, Scene scene, object owner, uint size)
     {
-        var (centre, radius) = Bounds(scene);
         var materials = scene.Materials.Select(m => VkMaterialBuilder.Build(m, assets)).ToList();
-        object owner = kind == AssetKind.Shader ? SceneEntityKind.Moby : null!;
         var instances = scene.Instances
             .Select(i => (i.Geometry, i.Material, i.World, new Vector4(0f, 0f, 0f, 1e9f), owner, -1f, 0u))
             .ToList();
-
-        var gd = window.GraphicsDevice;
-        using var renderer = new VulkanRenderer(
-            gd, scene.Vertices, scene.Indices, materials, instances, null, assets.EnvironmentCubemapView?.Target, Size, Size,
+        return new VulkanRenderer(
+            window.GraphicsDevice, scene.Vertices, scene.Indices, materials, instances, null, assets.EnvironmentCubemapView?.Target, size, size,
             oldEngineMobys: assets.OldEngineMobys,
             cubeResources: assets.EnvironmentCubeResources,
             standardShaders: assets.StandardShaders);
+    }
+
+    private ThumbnailImage? Render(LunaWindow window, AssetManager assets, Scene scene, AssetKind kind)
+    {
+        var (centre, radius) = Bounds(scene);
+        object owner = kind == AssetKind.Shader ? SceneEntityKind.Moby : null!;
+        var gd = window.GraphicsDevice;
+        using var renderer = CreateRenderer(window, assets, scene, owner, Size);
 
         // From the front and a little above and to the side, far enough to hold the whole sphere.
         radius = MathF.Max(radius, 0.01f);
@@ -634,7 +649,7 @@ public sealed class ThumbnailService
     }
 
     /// <summary>The render target's pixels as RGBA8, opaque.</summary>
-    private static ThumbnailImage? ReadBack(GraphicsDevice gd, Texture source)
+    internal static ThumbnailImage? ReadBack(GraphicsDevice gd, Texture source)
     {
         var format = source.Format;
         if (format is not (PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm)) return null;
@@ -692,7 +707,7 @@ public sealed class ThumbnailService
     private static byte ToByte(float value) => (byte)Math.Clamp((int)(value * 255f + 0.5f), 0, 255);
 
     /// <summary>The scene's bounding sphere: given (foliage), else around its vertices as placed.</summary>
-    private static (Vector3 Centre, float Radius) Bounds(Scene scene)
+    internal static (Vector3 Centre, float Radius) Bounds(Scene scene)
     {
         if (scene.Bounds is { W: > 0f } given) return (new Vector3(given.X, given.Y, given.Z), given.W);
         var min = new Vector3(float.MaxValue);

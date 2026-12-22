@@ -66,6 +66,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
     {
         if (ProjectSession.Current != null && Unsaved) Save();
         Release();
+        _model.Dispose();
     }
 
     // ---- Loading ----------------------------------------------------------------------------------------------
@@ -95,6 +96,13 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _movieName = name;
         // A movie of the project's own takes its fonts from the game's.
         _host = new GameMovieHost(source ?? (path == null ? _movies.FirstOrDefault() : null), path, Game, _gameFolder) { Language = _language };
+        // The menus as the open level shows them.
+        if (LunaWindow.Instance.fileManager?.SourcePath is { } source0)
+        {
+            int open = CrackInTimeUi.Levels.ToList().FindIndex(l => Path.GetFullPath(source0).Split('/', '\\').Contains(l.Level, StringComparer.OrdinalIgnoreCase));
+            if (open >= 0) _level = open + 1;
+        }
+        _host.Level = _level;
         _added.Clear();
         _timeline = 0;
         _frame = 0;

@@ -22,6 +22,17 @@ public sealed class GameMovieHost(GameMovieRef? movie, string? moviePath, GameId
         ["key_right"] = (IconSet, 0xD0, true), ["key_up"] = (IconSet, 0xD1, true), ["key_l1"] = (IconSet, 0xD2, true), ["key_l2"] = (IconSet, 0xD3, true),
         ["key_l3"] = (IconSet, 0xD4, true), ["key_lstick"] = (IconSet, 0xD5, true), ["key_r1"] = (IconSet, 0xD6, true), ["key_r2"] = (IconSet, 0xD7, true),
         ["key_r3"] = (IconSet, 0xD8, true), ["key_rstick"] = (IconSet, 0xD9, true), ["key_select"] = (IconSet, 0xDA, true), ["key_start"] = (IconSet, 0xDB, true),
+        ["upgrade_ammo"] = (IconSet, 0xDF, true), ["upgrade_bolts"] = (IconSet, 0xE0, true), ["upgrade_damage"] = (IconSet, 0xE1, true),
+        ["upgrade_range"] = (IconSet, 0xE2, true), ["upgrade_speed"] = (IconSet, 0xE3, true),
+        ["icon_base"] = (IconSet, 0x35, true), ["icon_zoni"] = (IconSet, 0x99, true), ["icon_gold_bolt"] = (IconSet, 0xF5, true),
+        ["icon_blueprint"] = (IconSet, 0x124, true), ["icon_basher"] = (IconSet, 0x16, true), ["icon_mapper"] = (IconSet, 0x28, true),
+        ["icon_magnetizer"] = (IconSet, 0x13, true), ["icon_card"] = (IconSet, 0x29, true), ["icon_armor"] = (IconSet, 0x12E, true),
+        ["greatclock"] = (IconSet, 0x110, true), ["lumos"] = (IconSet, 0x111, true), ["moon"] = (IconSet, 0x112, true), ["morklon"] = (IconSet, 0x113, true),
+        ["museum"] = (IconSet, 0x114, true), ["nefarious"] = (IconSet, 0x115, true), ["quantos"] = (IconSet, 0x116, true), ["stars0"] = (IconSet, 0x117, true),
+        ["stars1"] = (IconSet, 0x118, true), ["stars2"] = (IconSet, 0x119, true), ["terachnos"] = (IconSet, 0x11A, true), ["torreniv"] = (IconSet, 0x11B, true),
+        ["vapedia"] = (IconSet, 0x11C, true), ["vorselon"] = (IconSet, 0x11D, true), ["zanifar"] = (IconSet, 0x11E, true), ["arena"] = (IconSet, 0x11F, true),
+        ["space_hud_custompart"] = (IconSet, 0x122, true), ["space_hud_goldbolt"] = (IconSet, 0x123, true), ["space_hud_rynopart"] = (IconSet, 0x124, true),
+        ["space_hud_zoni"] = (IconSet, 0x125, true),
         ["key_triangle"] = (IconSet, 0xDC, true), ["key_enter"] = (IconSet, 0xDD, true), ["key_square"] = (IconSet, 0xDE, true),
     };
 
@@ -92,11 +103,88 @@ public sealed class GameMovieHost(GameMovieRef? movie, string? moviePath, GameId
     /// <summary>An img:// picture: a texture the game registers under that name, or a file beside the movie.</summary>
     public SwfBitmap? Image(string name)
     {
+        if (LevelPictures.Contains(name, StringComparer.OrdinalIgnoreCase)) ShowsLevel |= _dynamic < 0;
         if (_images.TryGetValue(name, out var image)) return image;
-        if (game == GameId.ACrackInTime && CrackInTime.TryGetValue(name, out var texture) && Set(texture.Set) is { } set)
-            image = texture.Icon ? set.Icon(texture.Index) : set.Decode(texture.Index);
+        if (name.Equals(ModelImage, StringComparison.OrdinalIgnoreCase)) return _model;
+        if (game == GameId.ACrackInTime)
+        {
+            if (CrackInTime.TryGetValue(name, out var texture) && Set(texture.Set) is { } set)
+                image = texture.Icon ? set.Icon(texture.Index) : set.Decode(texture.Index);
+            else if (name.StartsWith("icon_", StringComparison.OrdinalIgnoreCase) && int.TryParse(name.AsSpan(5), out int item) && item >= 0 && item < CrackInTimeUi.Items.Count)
+                image = Set(IconSet)?.Icon(CrackInTimeUi.Items[item].Icon);
+            else if (Record(name) is var (record, index) && record >= 0 && record < PictureSets.Count)
+                image = Set(PictureSets[record])?.Decode(index);
+        }
         image ??= GameMovies.Decode(Beside(name) ?? Beside(name + ".tga") ?? Beside(name + ".tga.tga") ?? Beside(name + ".png"));
         return _images[name] = image;
+    }
+
+    /// <summary>The picture the game renders a model into.</summary>
+    public const string ModelImage = "moby_image";
+    private SwfBitmap? _model;
+    private int _level = 2, _dynamic = -1;
+
+    /// <summary>The level the menus are shown in, by number (<see cref="CrackInTimeUi.Levels"/>, from 1).</summary>
+    public int Level
+    {
+        get => _level;
+        set { _level = value; foreach (string name in LevelPictures) _images.Remove(name); }
+    }
+
+    /// <summary>Whether a picture of the level's was asked for.</summary>
+    public bool ShowsLevel { get; private set; }
+
+    /// <summary>The model picture as rendered now; null while there is none.</summary>
+    public void SetModel(SwfBitmap? image) => _model = image;
+
+    /// <summary>setDynamicImage: the picture record shown as dynamicImage, until <see cref="Restart"/>.</summary>
+    public void SetDynamicImage(int record)
+    {
+        _dynamic = record;
+        _images.Remove("dynamicImage");
+    }
+
+    /// <summary>The movie starts over: no model, no picture chosen.</summary>
+    public void Restart()
+    {
+        _model = null;
+        ShowsLevel = false;
+        SetDynamicImage(-1);
+    }
+
+    private static readonly string[] LevelPictures = ["overviewbg", "inventorybg", "levelPreview", "dynamicImage"];
+
+    /// <summary>The picture record and the texture in it a name stands for, or -1: the pause menu's are its level's (0x4A6C04).</summary>
+    private (int Record, int Index) Record(string name)
+    {
+        int level = _level >= 1 && _level <= CrackInTimeUi.Levels.Count ? CrackInTimeUi.Levels[_level - 1].Pictures : -1;
+        return name.ToLowerInvariant() switch
+        {
+            "vendorbg" => (0, 0),
+            "creditchallenge" => (4, 0), "creditclank" => (5, 0), "creditratchet" => (6, 0), "creditreturn" => (7, 0),
+            "overviewbg" => (level, 0), "inventorybg" => (level, 1), "levelpreview" => (level, 2),
+            // Until a menu picks one, the loading screens' own.
+            "dynamicimage" => (_dynamic >= 0 ? _dynamic : CrackInTimeUi.LoadingPicture(_level), 0),
+            _ => (-1, 0),
+        };
+    }
+
+    private IReadOnlyList<string>? _pictureSets;
+    private IReadOnlyList<string> PictureSets
+    {
+        get
+        {
+            if (_pictureSets != null) return _pictureSets;
+            _pictureSets = [];
+            string? archive = movie?.ArchivePath ?? (gameFolder != null ? Path.Combine(gameFolder, "global_cached.psarc") : null);
+            try
+            {
+                if (archive != null && File.Exists(archive) && Projects.GameFileOverlay.ReadEntry(archive, "/packed/game/global_cached.toc") is { } toc)
+                    _pictureSets = CrackInTimeUi.PictureSets(toc);
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or KeyNotFoundException or ArgumentException) { }
+            return _pictureSets;
+        }
     }
 
     private UiTextureSet? Set(string tuid)
