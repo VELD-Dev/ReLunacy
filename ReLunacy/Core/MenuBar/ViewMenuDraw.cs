@@ -1,6 +1,7 @@
 using ReLunacy.Core;
 using ReLunacy.Core.Frames;
 using ReLunacy.Core.Frames.DockedFrames;
+using ReLunacy.Core.Project;
 using ReLunacy.Utility;
 using ReLunacy.Utility.Localization;
 
@@ -262,6 +263,20 @@ internal static class ViewMenuDraw
             LunaWindow.Instance.TryCloseFirstFrame<ScriptGraphFrame>();
         else
             LunaWindow.Instance.AddFrame(new ScriptGraphFrame());
+    }
+
+    /// <summary>The game's Scaleform menu movies, edited and exported as LunaSDK UI patches.</summary>
+    internal static void ShowUiEditor()
+    {
+        if (ProjectSession.Game is { } game && Engine.Ui.GameMovies.UsesAnark(game)) return;
+        bool frameAlreadyOpen = LunaWindow.Instance.IsAnyFrameOpened<UiEditorFrame>();
+        if (!ImGui.MenuItem(ImGuiPlus.Label(Icons.WindowMaximize, LM.Get("GUI_Frame_UiEditor")), "", frameAlreadyOpen, true))
+            return;
+
+        if (frameAlreadyOpen)
+            LunaWindow.Instance.TryCloseFirstFrame<UiEditorFrame>();
+        else
+            LunaWindow.Instance.AddFrame(new UiEditorFrame());
     }
 
     internal static void ShowPSArcExplorer()

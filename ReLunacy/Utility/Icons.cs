@@ -60,6 +60,7 @@ public static class Icons
     public const string BezierCurve = "\uf55b";  // paths
     public const string Droplet = "\uf043";
     public const string LayerGroup = "\uf5fd";
+    public const string WindowMaximize = "\uf2d0";  // UI editor
     public const string Route = "\uf4d7";  // navmesh
     public const string DrawPolygon = "\uf5ee";  // collision
     public const string Shapes = "\uf61f";  // Moby collision

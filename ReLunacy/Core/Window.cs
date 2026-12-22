@@ -1007,6 +1007,7 @@ if (IsSpaceSector) ToolsMenuDraw.MoonSpace();
             ViewMenuDraw.ShowLuaEnvironment();
             ViewMenuDraw.ShowConfigTables();
             ViewMenuDraw.ShowTextTables();
+            ViewMenuDraw.ShowUiEditor();
             ViewMenuDraw.ShowScriptGraph();
             ImGui.Separator();
             ViewMenuDraw.LayoutPresets();

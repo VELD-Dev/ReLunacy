@@ -65,6 +65,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <EmbeddedResource Include="Resources\Classes\*.classes" />
+    <EmbeddedResource Include="Ui\Templates\*.as" LogicalName="ReLunacy.Engine.Ui.Templates.%(Filename)%(Extension)" />
     <!-- Settings fields by class (ClassFields), generated from the reverse-engineering notes. -->
     <EmbeddedResource Include="Resources\Classes\*.fields" />
     <!-- Text id -> tag name, from the EBOOT's text enum (GameText). -->
