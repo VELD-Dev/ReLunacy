@@ -211,7 +211,7 @@ public sealed partial class UiEditorFrame
         if (_open == null || !Apply(_open, _pcode)) return;
         _status = LM.Get("GUI_UiEditor_ScriptApplied", _open.Title);
         Changed();
-        if (_preview) StartPreview(); else _previewStale = true;
+        if (_preview) Reload(); else { _previewStale = true; _changedAt = Environment.TickCount64; }
     }
 
     /// <summary>Compiles every draft, ahead of a save.</summary>
@@ -225,7 +225,7 @@ public sealed partial class UiEditorFrame
         }
         _drafts.Clear();
         Changed();
-        if (_preview) StartPreview(); else _previewStale = true;
+        if (_preview) Reload(); else { _previewStale = true; _changedAt = Environment.TickCount64; }
         return true;
     }
 
@@ -264,7 +264,7 @@ public sealed partial class UiEditorFrame
                 if (!Apply(script, pcode)) continue;
                 _status = LM.Get("GUI_UiEditor_ScriptApplied", script.Title);
                 Changed();
-                if (_preview) StartPreview(); else _previewStale = true;
+                if (_preview) Reload(); else { _previewStale = true; _changedAt = Environment.TickCount64; }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status = e.Message; }
         }

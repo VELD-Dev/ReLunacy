@@ -644,6 +644,7 @@ public sealed class MovieClip : DisplayNode
 
     public override void Draw(SwfScene scene, Matrix3x2 m, SwfColorTransform cx, MoviePlayer player)
     {
+        if (player.Editing is { } edit && ReferenceEquals(edit.Clip, this)) { DrawEdited(scene, m, player, edit); return; }
         if (Drawing != null) scene.Shape(Drawing.Shape, m, cx, _ => null);
         if (Image != null) scene.Bitmap(Image, m, cx);
         var masks = new Stack<int>();
@@ -671,6 +672,79 @@ public sealed class MovieClip : DisplayNode
         }
         while (masks.Count > 0) { scene.PopMask(); masks.Pop(); }
     }
+
+    /// <summary>The running copy of an object this clip's timeline places; null when there is none now.</summary>
+    public DisplayNode? Running(SwfDisplayObject o) =>
+        Children.Values.FirstOrDefault(c => c.Source != null && ReferenceEquals(c.Source, o.Source) && Symbol(c) == o.CharacterId)
+        ?? (Children.TryGetValue(o.Depth + TimelineDepth, out var there) && Symbol(there) == o.CharacterId ? there : null);
+
+    /// <summary>The clip while it is edited: its timeline's objects where the movie stores them, holding what runs in them,
+    /// among what scripts attached.</summary>
+    private void DrawEdited(SwfScene scene, Matrix3x2 m, MoviePlayer player, MovieEdit edit)
+    {
+        edit.Drawn = true;
+        if (Drawing != null) scene.Shape(Drawing.Shape, m, SwfColorTransform.Identity, _ => null);
+        if (Image != null) scene.Bitmap(Image, m, SwfColorTransform.Identity);
+        var all = new List<(int Depth, DisplayNode? Node, SwfDisplayObject? Placed)>();
+        foreach (var o in edit.Placed.Values)
+        {
+            var node = Running(o);
+            all.Add((node?.Depth ?? o.Depth + TimelineDepth, node, o));
+        }
+        foreach (var c in Children.Values) if (c.Source == null) all.Add((c.Depth, c, null));
+        var masks = new Stack<int>();
+        foreach (var (depth, node, o) in all.OrderBy(e => e.Depth))
+        {
+            while (masks.TryPeek(out int until) && depth > until) { scene.PopMask(); masks.Pop(); }
+            if (o != null && edit.Hidden.Contains(o.Depth)) continue;
+            bool off = node != null && (!node.Visible || node.Color.MulA <= 0 && node.Color.AddA <= 0);
+            if (off && (o == null || !edit.Selected.Contains(o.Depth))) continue;
+            if (node != null && player.IsMask(node)) continue;
+            var om = (o?.Matrix.ToMatrix3x2() ?? node!.Matrix) * m;
+            var cx = o?.ColorTransform ?? node!.Color;
+            // Placed clear for a script to fade in.
+            if (o != null && node != null && cx.MulA <= 0) cx = node.Color;
+            void Paint(SwfColorTransform colour)
+            {
+                if (node != null && (o == null || !edit.Changed.Contains(o.CharacterId))) node.Draw(scene, om, colour, player);
+                else new SwfRenderer(Library, id => player.Host.Bitmap(Library, id), player.Fonts, scene).Character(o!.CharacterId, om, colour);
+            }
+            if (o != null && (node?.LocalBounds() ?? Library.Bounds(o.CharacterId)) is { } b) edit.Hits.Add(SwfHit.Of(o, b, om));
+            if (o?.ClipDepth is { } clip)
+            {
+                scene.BeginMask();
+                Paint(SwfColorTransform.Identity);
+                scene.EndMask();
+                masks.Push(clip + TimelineDepth);
+                continue;
+            }
+            var mask = (node as MovieClip)?.Mask;
+            if (mask is { Removed: false })
+            {
+                scene.BeginMask();
+                mask.Draw(scene, mask.GlobalMatrix() * player.View, SwfColorTransform.Identity, player);
+                scene.EndMask();
+            }
+            Paint(cx);
+            if (mask is { Removed: false }) scene.PopMask();
+        }
+        while (masks.Count > 0) { scene.PopMask(); masks.Pop(); }
+    }
+}
+
+/// <summary>A clip of a running movie shown as its timeline stores it, for editing in place.</summary>
+public sealed class MovieEdit
+{
+    public required MovieClip Clip { get; init; }
+    /// <summary>What the edited frame of its timeline holds.</summary>
+    public required SortedDictionary<int, SwfDisplayObject> Placed { get; init; }
+    public required IReadOnlySet<int> Hidden { get; init; }
+    /// <summary>Depths drawn even when a script hides them.</summary>
+    public required IReadOnlySet<int> Selected { get; init; }
+    /// <summary>Characters changed since the movie started: drawn as stored, the running copies being old.</summary>
+    public required IReadOnlySet<int> Changed { get; init; }
+    public List<SwfHit> Hits { get; } = [];
+    internal bool Drawn;
 }
 
 /// <summary>
@@ -1040,5 +1114,42 @@ public sealed class MoviePlayer
         _masks.Clear();
         foreach (var c in Clips(Root)) if (c.Mask is { Removed: false } m) _masks.Add(m);
         Root.Draw(scene, Root.Matrix * view, Root.Color, this);
+    }
+
+    internal MovieEdit? Editing;
+    private static readonly SwfColorTransform Dimmed = SwfColorTransform.Identity with { MulR = 90, MulG = 90, MulB = 90 };
+
+    /// <summary>Draws the movie with one clip as its timeline stores it, and what is around it dimmed.</summary>
+    public void Draw(SwfScene scene, Matrix3x2 view, MovieEdit edit)
+    {
+        View = view;
+        _masks.Clear();
+        foreach (var c in Clips(Root)) if (c.Mask is { Removed: false } m) _masks.Add(m);
+        Editing = edit;
+        try
+        {
+            Root.Draw(scene, Root.Matrix * view, Dimmed, this);
+            // Inside something hidden.
+            if (!edit.Drawn) edit.Clip.Draw(scene, edit.Clip.GlobalMatrix() * view, SwfColorTransform.Identity, this);
+        }
+        finally { Editing = null; }
+    }
+
+    /// <summary>A clip on the stage made from a symbol, one that shows if any does.</summary>
+    public MovieClip? Instance(int symbol) => symbol == 0 ? Root
+        : Clips(Root).Where(c => !c.Removed && c.CharacterId == symbol && ReferenceEquals(c.Library, Library)).OrderByDescending(Shown).FirstOrDefault();
+
+    private static bool Shown(DisplayNode node)
+    {
+        for (DisplayNode? n = node; n != null; n = n.Parent) if (!n.Visible || n.Color.MulA <= 0) return false;
+        return true;
+    }
+
+    /// <summary>The object at a <see cref="DisplayNode.Path"/>.</summary>
+    public DisplayNode? Find(string path)
+    {
+        DisplayNode? at = Root;
+        foreach (string name in path.Split('.').Skip(1)) at = (at as MovieClip)?.Children.Values.FirstOrDefault(c => c.Name == name);
+        return at;
     }
 }

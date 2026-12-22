@@ -22,6 +22,11 @@ public sealed partial class UiEditorFrame
     private readonly List<int> _selection = [];
     private readonly HashSet<int> _hidden = [];
     private SortedDictionary<int, SwfDisplayObject>? _objects;
+    /// <summary>The running copy of the symbol on the stage, which the menu is drawn around.</summary>
+    private MovieClip? _clip;
+    private bool _around = true;
+    /// <summary>Characters edited since the menu started.</summary>
+    private readonly HashSet<int> _changed = [];
     private bool _snapObjects = true, _snapStage = true, _snapGrid, _showGrid;
     private int _grid = 10;
 
@@ -69,28 +74,93 @@ public sealed partial class UiEditorFrame
 
     // ---- Playing ------------------------------------------------------------------------------------------------
 
+    /// <summary>Starts the movie over.</summary>
     private void StartPreview()
     {
-        _previewStale = false;
         _live = null;
+        _clip = null;
         _redraw = true;
         _hits = [];
+        _presses.Clear();
+        _next = null;
+        _player = MakePlayer();
+        _changed.Clear();
+        _playing = _preview;
+    }
+
+    private MoviePlayer MakePlayer()
+    {
+        _previewStale = false;
         _host!.Restart();
         _model.Restart();
-        _player = new MoviePlayer(_movie!, _host.ForPlayer(GameCommand), _host.Fonts, _library);
+        var player = new MoviePlayer(_movie!, _host.ForPlayer(GameCommand), _host.Fonts, _library);
         try
         {
-            _player.Start();
+            player.Start();
             // The game sets a movie's variables, then calls its Init.
-            _startScript ??= _player.Vm.GetMember(_player.Root, "Init") is not AsFunction ? ""
-                : Game == GameId.ACrackInTime ? CrackInTimeUi.StartScript(_movieName, _player.Vm.GetMember(_player.Root, "Debug") is AsFunction, _host.Localize)
+            _startScript ??= player.Vm.GetMember(player.Root, "Init") is not AsFunction ? ""
+                : Game == GameId.ACrackInTime ? CrackInTimeUi.StartScript(_movieName, player.Vm.GetMember(player.Root, "Debug") is AsFunction, _host.Localize)
                 : "widescreen = true;\nInit();";
             // The game poses Ratchet for the profile itself.
             if (Game == GameId.ACrackInTime && _movieName.Equals("profile.swf", StringComparison.OrdinalIgnoreCase)) _model.ShowProfile();
-            if (_startScript.Length > 0) _player.Execute(_startScript);
+            if (_startScript.Length > 0) player.Execute(_startScript);
         }
-        catch (Exception e) when (e is As2Compiler.CompileException or As2.AssembleException or InvalidDataException) { _player.Vm.Trace(e.Message); }
-        _playing = true;
+        catch (Exception e) when (e is As2Compiler.CompileException or As2.AssembleException or InvalidDataException) { player.Vm.Trace(e.Message); }
+        return player;
+    }
+
+    // A changed movie starts over out of sight and is given the same presses, then takes the place of the one on screen:
+    // an edit leaves the menu on the page it was on.
+
+    /// <summary>How long a menu gets to build itself, and the longest wait replayed between two presses.</summary>
+    private const double Settle = 4;
+    private readonly List<(double Time, int Code)> _presses = [];
+    private MoviePlayer? _next;
+    private Queue<(double Time, int Code)> _replay = [];
+    private double _until;
+    private long _changedAt;
+
+    private void Reload()
+    {
+        double at = 0, last = 0;
+        _replay = [];
+        foreach (var (time, code) in _presses)
+        {
+            at += Math.Min(time - last, Settle);
+            last = time;
+            _replay.Enqueue((at, code));
+        }
+        _until = at + (_player == null ? Settle : Math.Clamp(_player.Time - last, _preview ? 0 : Settle, Settle));
+        var presses = _replay.ToList();
+        _next = MakePlayer();
+        _presses.Clear();
+        _presses.AddRange(presses);
+    }
+
+    /// <summary>Runs a menu that has yet to reach where it should be, a little each frame.</summary>
+    private void CatchUp()
+    {
+        if (!_preview && _previewStale && _tool == Tool.None && Environment.TickCount64 - _changedAt > 700) Reload();
+        var player = _next ?? (!_preview && _player is { Time: < Settle } ? _player : null);
+        if (player == null) return;
+        double frame = 1 / Math.Max(1f, _movie!.Fps), until = _next != null ? _until : Settle;
+        long start = Environment.TickCount64;
+        while (player.Time < until && Environment.TickCount64 - start < 25)
+        {
+            while (_next != null && _replay.TryPeek(out var press) && press.Time <= player.Time) player.Press(_replay.Dequeue().Code);
+            player.Frame(frame);
+        }
+        if (player.Time < until) return;
+        _redraw = true;
+        if (_next == null) return;
+        while (_replay.TryDequeue(out var press)) player.Press(press.Code);
+        string? live = _live?.Path, clip = _clip?.Path;
+        _player = _next;
+        _next = null;
+        _changed.Clear();
+        _player.RefreshImage(GameMovieHost.ModelImage);
+        _live = live != null ? _player.Find(live) : null;
+        _clip = clip != null && _player.Find(clip) is MovieClip c && c.CharacterId == _timeline ? c : _player.Instance(_timeline);
     }
 
     private readonly UiModelRenderer _model = new();
@@ -103,6 +173,7 @@ public sealed partial class UiEditorFrame
         if (!int.TryParse(args, out int record)) return false;
         _host!.SetDynamicImage(record);
         _player?.RefreshImage("dynamicImage");
+        _next?.RefreshImage("dynamicImage");
         return true;
     }
 
@@ -117,24 +188,80 @@ public sealed partial class UiEditorFrame
     private void Show(bool preview)
     {
         if (_preview == preview) return;
+        var stage = StageView;
         _preview = preview;
-        _fit = true;
         _redraw = true;
         _tool = Tool.None;
-        if (preview && (_player == null || _previewStale)) StartPreview();
+        _live = null;
+        _playing = preview;
+        if (_player == null) StartPreview();
+        else if (preview && _previewStale) Reload();
+        if (!preview) _clip = _clip is { Removed: false } c && c.CharacterId == _timeline ? c : _player!.Instance(_timeline);
+        KeepView(stage);
     }
 
-    private void SetTimeline(int id, bool remember = true)
+    /// <summary>The running copy the menu is drawn around, when there is one to show.</summary>
+    private MovieClip? OnStage() => !_preview && _around && _clip is { Removed: false } c && Matrix3x2.Invert(c.GlobalMatrix(), out _) ? c : null;
+
+    /// <summary>From the movie's stage to the canvas. In Edit the canvas shows the symbol's own space.</summary>
+    private Matrix3x2 StageView => OnStage() is { } c && Matrix3x2.Invert(c.GlobalMatrix(), out var back) ? back * _view : _view;
+
+    /// <summary>Moves the view so the stage stays where it was on the canvas.</summary>
+    private void KeepView(Matrix3x2 stage)
     {
+        var to = OnStage() is { } c ? c.GlobalMatrix() * stage : stage;
+        float scale = MathF.Sqrt(Math.Abs(to.GetDeterminant()));
+        if (_fit || !_preview && OnStage() == null || !float.IsFinite(scale) || scale <= 0) { _fit = true; return; }
+        _zoom = Math.Clamp(scale * 20, 0.05f, 40f);
+        _pan = new Vector2(to.M31, to.M32);
+        _view = Matrix3x2.CreateScale(_zoom / 20f) * Matrix3x2.CreateTranslation(_pan);
+        // The whole stage at its own scale still follows the pane.
+        _fitted &= _preview || _timeline == 0;
+    }
+
+    private void SetTimeline(int id, bool remember = true, MovieClip? clip = null)
+    {
+        var stage = StageView;
         if (remember && id != _timeline) _back.Add(_timeline);
+        if (_player == null) StartPreview();
+        // The copy inside or around the last one, before any other.
+        var last = _clip;
+        _clip = clip;
+        for (var up = last; _clip == null && up != null; up = up.Parent) if (!up.Removed && up.CharacterId == id && ReferenceEquals(up.Library, _player!.Library)) _clip = up;
+        _clip ??= _player!.Instance(id);
         _timeline = id;
-        _frame = 0;
+        _frame = Math.Clamp(_clip?.CurrentFrame ?? 0, 0, Math.Max(0, SwfLibrary.FrameCount(Timeline) - 1));
         _selection.Clear();
         _hidden.Clear();
+        _live = null;
         _objects = null;
-        _fit = true;
+        _tool = Tool.None;
         _redraw = true;
-        Show(false);
+        _preview = false;
+        _playing = false;
+        KeepView(stage);
+    }
+
+    /// <summary>Edits the symbol that holds an object on the running menu, with the object selected.</summary>
+    private void Enter(DisplayNode node)
+    {
+        var clip = node as MovieClip;
+        if (clip == null || OwnSymbol(clip) == null) clip = node.Parent;
+        while (clip != null && clip.Parent != null && OwnSymbol(clip) == null) clip = clip.Parent;
+        if (clip == null) return;
+        SetTimeline(OwnSymbol(clip) ?? 0, clip: clip);
+        if (!ReferenceEquals(clip, node) && Objects.Values.FirstOrDefault(o => ReferenceEquals(clip.Running(o), node)) is { } placed) { Select(placed.Depth, false); _revealTree = true; }
+    }
+
+    /// <summary>What an object covers in its own space: with what scripts put in it, when it runs.</summary>
+    private SwfRect? BoundsOf(SwfDisplayObject o) =>
+        (OnStage() is { } c && !_changed.Contains(o.CharacterId) ? c.Running(o)?.LocalBounds() : null) ?? _library!.Bounds(o.CharacterId);
+
+    private void PickNode(DisplayNode? node)
+    {
+        _live = node;
+        if (node != null) _selection.Clear();
+        _redraw = true;
     }
 
     private void SetFrame(int frame)
@@ -159,14 +286,18 @@ public sealed partial class UiEditorFrame
         DrawCanvas(deltaTime);
     }
 
-    private void PreviewBar()
+    private void PlayControls()
     {
         if (ImGuiPlus.IconButton(_playing ? Icons.Pause : Icons.Play, "ui_play")) _playing = !_playing;
         ImGui.SameLine();
         if (ImGuiPlus.IconButton(Icons.StepForward, "ui_step")) { _playing = false; _player?.Frame(1 / Math.Max(1f, _movie!.Fps)); _redraw = true; }
         Tip("GUI_UiEditor_Step");
         ImGui.SameLine();
-        if (ImGuiPlus.IconButton(Icons.Refresh, "ui_restart")) StartPreview();
+        if (ImGuiPlus.IconButton(Icons.Refresh, "ui_restart"))
+        {
+            StartPreview();
+            if (!_preview) _clip = _player!.Instance(_timeline);
+        }
         Tip("GUI_UiEditor_Restart");
         ImGui.SameLine();
         if (ImGuiPlus.IconButton(Icons.Gamepad, "ui_pad")) ImGui.OpenPopup("##ui_pad_popup");
@@ -186,6 +317,11 @@ public sealed partial class UiEditorFrame
             }
             ImGui.EndPopup();
         }
+    }
+
+    private void PreviewBar()
+    {
+        PlayControls();
         ImGui.SameLine();
         if (ImGuiPlus.IconButton(Icons.Code, "ui_start")) ImGui.OpenPopup("##ui_start_popup");
         Tip("GUI_UiEditor_StartScript");
@@ -202,7 +338,7 @@ public sealed partial class UiEditorFrame
         if (ImGui.BeginCombo("##ui_language", _language))
         {
             foreach (string code in new[] { "us", "gb", "fr", "de", "es", "it", "nl" })
-                if (ImGui.Selectable(code, code == _language)) { _language = code; _host!.Language = code; StartPreview(); }
+                if (ImGui.Selectable(code, code == _language)) { _language = code; _host!.Language = code; Reload(); }
             ImGui.EndCombo();
         }
         Tip("GUI_UiEditor_Language");
@@ -242,7 +378,11 @@ public sealed partial class UiEditorFrame
 
     private void Press(int code)
     {
-        _player?.Press(code);
+        if (_player == null || _next != null) return;
+        _presses.Add((_player.Time, code));
+        _player.Press(code);
+        // In Edit the menu stands still: let it get to where the press takes it.
+        if (!_preview) _playing = true;
         _redraw = true;
     }
 
@@ -259,6 +399,15 @@ public sealed partial class UiEditorFrame
         ImGui.SameLine();
         ImGui.TextUnformatted(_timeline == 0 ? "_root" : _library!.Describe(_timeline));
         ImGui.SameLine(0, 16);
+        var stage = StageView;
+        if (Toggle(Icons.Eye, "ui_around", ref _around)) KeepView(stage);
+        Tip("GUI_UiEditor_Around");
+        ImGui.SameLine();
+        if (_around)
+        {
+            PlayControls();
+            ImGui.SameLine(0, 16);
+        }
         if (ImGuiPlus.IconButton(Icons.Magnet, "ui_snap")) ImGui.OpenPopup("##ui_snap_popup");
         Tip("GUI_UiEditor_Snap");
         if (ImGui.BeginPopup("##ui_snap_popup"))
@@ -338,8 +487,10 @@ public sealed partial class UiEditorFrame
         if (hovered && ImGui.IsMouseDragging(ImGuiMouseButton.Middle)) { _pan += io.MouseDelta; _fitted = false; _redraw = true; }
         _view = Matrix3x2.CreateScale(_zoom / 20f) * Matrix3x2.CreateTranslation(_pan);
 
-        if (_preview && _playing && _player != null && _player.Advance(deltaTime)) _redraw = true;
-        if (_preview) UpdateModel(deltaTime);
+        CatchUp();
+        // Its timelines are out of step with the movie once objects came or went.
+        if (_playing && _next == null && (_preview || !_previewStale) && _player != null && _player.Advance(deltaTime)) _redraw = true;
+        if (_preview || OnStage() != null) UpdateModel(_playing ? deltaTime : 0);
         UpdateImage(Math.Max(1, (int)size.X), Math.Max(1, (int)size.Y));
 
         var dl = ImGui.GetWindowDrawList();
@@ -348,9 +499,9 @@ public sealed partial class UiEditorFrame
         if (_gpu != null) dl.AddImage(_image, _canvas, _canvas + _imageSize, Vector2.Zero, Vector2.One);
         if (!_preview && _showGrid) DrawGrid(dl, size);
         var stage = _movie!.Stage;
-        if (_preview || _timeline == 0)
-            dl.AddRect(_canvas + Vector2.Transform(new Vector2(stage.XMin, stage.YMin), _view), _canvas + Vector2.Transform(new Vector2(stage.XMax, stage.YMax), _view), ImGui.GetColorU32(new Vector4(1, 1, 1, 0.3f)));
-        else
+        if (_preview || _timeline == 0 || OnStage() != null)
+            dl.AddRect(_canvas + Vector2.Transform(new Vector2(stage.XMin, stage.YMin), StageView), _canvas + Vector2.Transform(new Vector2(stage.XMax, stage.YMax), StageView), ImGui.GetColorU32(new Vector4(1, 1, 1, 0.3f)));
+        if (!_preview && _timeline != 0)
         {
             // A symbol's origin: what its instances' positions count from.
             var o = _canvas + Vector2.Transform(Vector2.Zero, _view);
@@ -359,7 +510,7 @@ public sealed partial class UiEditorFrame
             dl.AddLine(o - new Vector2(0, 8), o + new Vector2(0, 8), c);
         }
 
-        if (_preview && _player != null) NameMissing(dl, _player.Root, 0);
+        if (_player != null && (_preview || OnStage() != null)) NameMissing(dl, _player.Root, 0);
         HandleTools(dl, mouse, hovered);
         dl.PopClipRect();
         if (hovered && ImGui.IsKeyPressed(ImGuiKey.F) && !io.WantTextInput && !io.KeyCtrl) _fit = true;
@@ -372,7 +523,7 @@ public sealed partial class UiEditorFrame
         foreach (var child in clip.Children.Values.OfType<MovieClip>())
         {
             if (!child.Visible) continue;
-            if (child.MissingImage is { } name) dl.AddText(_canvas + Vector2.Transform(Vector2.Zero, child.GlobalMatrix() * _view) + new Vector2(6, 6 + 16 * row++), ImGui.GetColorU32(ImGuiCol.TextDisabled), $"{Icons.Image}  {(name == GameMovieHost.ModelImage && _model.NeedsLevel ? LM.Get("GUI_UiEditor_ModelNeedsLevel") : name)}");
+            if (child.MissingImage is { } name) dl.AddText(_canvas + Vector2.Transform(Vector2.Zero, child.GlobalMatrix() * StageView) + new Vector2(6, 6 + 16 * row++), ImGui.GetColorU32(ImGuiCol.TextDisabled), $"{Icons.Image}  {(name == GameMovieHost.ModelImage && _model.NeedsLevel ? LM.Get("GUI_UiEditor_ModelNeedsLevel") : name)}");
             else NameMissing(dl, child, row);
         }
     }
@@ -413,11 +564,17 @@ public sealed partial class UiEditorFrame
             else LunaLog.LogError($"UI Editor: {done.Exception?.GetBaseException().Message}");
         }
         if (_imageSize != new Vector2(w, h)) _redraw = true;
-        if (!_redraw || _drawing != null || _preview && _playing && Environment.TickCount64 - _drawnAt < 30) return;
+        if (!_redraw || _drawing != null || _playing && Environment.TickCount64 - _drawnAt < 30) return;
         _redraw = false;
         _drawnAt = Environment.TickCount64;
         var scene = new SwfScene();
         if (_preview) _player?.Draw(scene, _view);
+        else if (OnStage() is { } clip)
+        {
+            var edit = new MovieEdit { Clip = clip, Placed = Objects, Hidden = _hidden, Selected = _selection.ToHashSet(), Changed = _changed };
+            _player!.Draw(scene, StageView, edit);
+            _hits = edit.Hits;
+        }
         else
         {
             var renderer = new SwfRenderer(_library!, id => _host!.Bitmap(_library!, id), _host!.Fonts);
@@ -446,6 +603,8 @@ public sealed partial class UiEditorFrame
 
     private void Select(int depth, bool add)
     {
+        _live = null;
+        _redraw = true;
         if (!add) _selection.Clear();
         else if (_selection.Remove(depth)) return;
         _selection.Add(depth);
@@ -466,27 +625,50 @@ public sealed partial class UiEditorFrame
         return null;
     }
 
-    private SwfHit? LiveBox(DisplayNode node) => node.Removed ? null : SwfHit.Of(node, node.LocalBounds() ?? default, node.GlobalMatrix() * _view);
+    /// <summary>The front object under a point among what scripts attached to the edited clip.</summary>
+    private DisplayNode? PickAttached(Vector2 at)
+    {
+        if (OnStage() is not { } clip) return null;
+        foreach (var node in clip.Children.Values.Reverse())
+        {
+            if (node.Source != null || !node.Visible || node.Color.MulA <= 0 || node.LocalBounds() is not { } b) continue;
+            var m = node.Matrix * _view;
+            if (!SwfHit.Of(node, b, m).Contains(at)) continue;
+            if (node is not MovieClip inner) return node;
+            if (PickLive(inner, m, at) is { } deeper) return deeper;
+            if (inner.Image != null || inner.Drawing != null) return inner;
+        }
+        return null;
+    }
+
+    private void EnterPlaced(SwfDisplayObject o) => SetTimeline(o.CharacterId, clip: _clip?.Running(o) as MovieClip);
+
+    private SwfHit? LiveBox(DisplayNode node) => node.Removed ? null : SwfHit.Of(node, node.LocalBounds() ?? default, node.GlobalMatrix() * StageView);
 
     // ---- Tools -----------------------------------------------------------------------------------------------------
+
+    /// <summary>The tools work on an object of the running menu, not on the edited timeline's.</summary>
+    private bool OnLive => _preview || _live != null;
 
     /// <summary>The one object the handles are on: its box on the canvas, its matrix, and its parent's space.</summary>
     private (SwfHit Box, SwfRect Bounds, Matrix3x2 Matrix, Matrix3x2 Parent)? Target()
     {
-        if (_preview)
+        if (OnLive)
         {
             if (_live is not { Removed: false } node || node.Parent == null || node.LocalBounds() is not { } b) return null;
-            var parent = node.Parent.GlobalMatrix() * _view;
+            // Only what a timeline placed keeps an edit.
+            if (!_preview && (node.Source == null || !ReferenceEquals(_player?.Library, _library))) return null;
+            var parent = node.Parent.GlobalMatrix() * StageView;
             return (SwfHit.Of(node, b, node.Matrix * parent), b, node.Matrix, parent);
         }
-        if (_selection.Count != 1 || Selected is not { } o || _library!.Bounds(o.CharacterId) is not { } bounds) return null;
+        if (_selection.Count != 1 || Selected is not { } o || BoundsOf(o) is not { } bounds) return null;
         var m = o.Matrix.ToMatrix3x2();
         return (SwfHit.Of(o, bounds, m * _view), bounds, m, _view);
     }
 
     private void Apply(Matrix3x2 m)
     {
-        if (_preview)
+        if (OnLive)
         {
             if (_live == null) return;
             if (_live.Source is { } tag)
@@ -552,8 +734,17 @@ public sealed partial class UiEditorFrame
                 _revealTree = _live != null;
                 if (_live != null) Begin(Tool.Pending, 0, Target());
             }
+            // What is selected is dragged even from behind something.
+            else if (_selection.Count > 0 && !io.KeyShift && _hits.Any(x => x.Contains(mouse) && x.Object is SwfDisplayObject o && _selection.Contains(o.Depth))) Begin(Tool.Pending, 0, Target());
+            else if (PickAttached(mouse) is { } attached)
+            {
+                PickNode(attached);
+                _revealTree = true;
+                Begin(Target() != null ? Tool.Pending : Tool.None, 0, Target());
+            }
             else
             {
+                PickNode(null);
                 var hit = _hits.LastOrDefault(x => x.Contains(mouse))?.Object as SwfDisplayObject;
                 if (hit == null) { if (!io.KeyShift) _selection.Clear(); Begin(Tool.Marquee, 0, null); }
                 else
@@ -567,8 +758,12 @@ public sealed partial class UiEditorFrame
         if (hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
         {
             _tool = Tool.None;
-            if (_preview && _live is MovieClip { CharacterId: > 0 } clip && ReferenceEquals(clip.Library, _library)) SetTimeline(clip.CharacterId);
-            else if (!_preview && Selected is { } o && _library!.Characters.TryGetValue(o.CharacterId, out var tag) && tag.Kind == SwfTagCode.DefineSprite) SetTimeline(o.CharacterId);
+            if (_preview) { if (_live != null) Enter(_live); }
+            else if (_live != null) Enter(_live);
+            else if (Selected is { } o) { if (_library!.Characters.TryGetValue(o.CharacterId, out var tag) && tag.Kind == SwfTagCode.DefineSprite) EnterPlaced(o); }
+            // Outside the symbol: whatever else is there, or back out.
+            else if (OnStage() != null && PickLive(_player!.Root, _player.Root.Matrix * StageView, mouse) is { } other) Enter(other);
+            else if (_timeline != 0) SetTimeline(0);
         }
         if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Right) && !_preview)
         {
@@ -595,10 +790,12 @@ public sealed partial class UiEditorFrame
         }
         else
         {
-            if (hovered && _tool == Tool.None && _hits.LastOrDefault(x => x.Contains(mouse)) is { Object: SwfDisplayObject o } hit && !_selection.Contains(o.Depth))
+            if (_live is { } picked && LiveBox(picked) is { } pb) Box(dl, pb, accent, 1.5f);
+            if (hovered && _tool == Tool.None && PickAttached(mouse) is { } near) { if (!ReferenceEquals(near, _live) && LiveBox(near) is { } nb) Box(dl, nb, ImGui.GetColorU32(Accent with { W = 0.4f }), 1f); }
+            else if (hovered && _tool == Tool.None && _hits.LastOrDefault(x => x.Contains(mouse)) is { Object: SwfDisplayObject o } hit && !_selection.Contains(o.Depth))
                 Box(dl, hit, ImGui.GetColorU32(Accent with { W = 0.4f }), 1f);
             foreach (int depth in _selection)
-                if (Objects.TryGetValue(depth, out var sel) && _library!.Bounds(sel.CharacterId) is { } b) Box(dl, SwfHit.Of(sel, b, sel.Matrix.ToMatrix3x2() * _view), accent, 1.5f);
+                if (Objects.TryGetValue(depth, out var sel) && BoundsOf(sel) is { } b) Box(dl, SwfHit.Of(sel, b, sel.Matrix.ToMatrix3x2() * _view), accent, 1.5f);
         }
         if (Target() is { } now)
         {
@@ -634,14 +831,14 @@ public sealed partial class UiEditorFrame
         _startMatrix = target?.Matrix ?? Matrix3x2.Identity;
         _startBox = target?.Box;
         _startMatrices.Clear();
-        if (_preview) return;
+        if (OnLive) return;
         foreach (int d in _selection) if (Objects.TryGetValue(d, out var o)) _startMatrices[d] = o.Matrix;
         if (_startBox == null && _selection.Count > 0) _startBox = Around(_selection);
     }
 
     private SwfHit? Around(IEnumerable<int> depths)
     {
-        var boxes = depths.Select(d => Objects.TryGetValue(d, out var o) && _library!.Bounds(o.CharacterId) is { } b ? SwfHit.Of(o, b, o.Matrix.ToMatrix3x2() * _view) : null).OfType<SwfHit>().ToList();
+        var boxes = depths.Select(d => Objects.TryGetValue(d, out var o) && BoundsOf(o) is { } b ? SwfHit.Of(o, b, o.Matrix.ToMatrix3x2() * _view) : null).OfType<SwfHit>().ToList();
         if (boxes.Count == 0) return null;
         Vector2 min = boxes.Select(b => b.Min).Aggregate(Vector2.Min), max = boxes.Select(b => b.Max).Aggregate(Vector2.Max);
         return new SwfHit(this, [min, new(max.X, min.Y), max, new(min.X, max.Y)]);
@@ -650,7 +847,7 @@ public sealed partial class UiEditorFrame
     /// <summary>A live object a script placed only moves in the preview: nothing in the movie holds its place.</summary>
     private void BeforeTool(string what)
     {
-        if (!_preview || _live?.Source != null) Before(what);
+        if (!OnLive || _live?.Source != null) Before(what);
     }
 
     private void Drag(Vector2 mouse)
@@ -668,7 +865,7 @@ public sealed partial class UiEditorFrame
             if (io.KeyShift) delta = Math.Abs(delta.X) > Math.Abs(delta.Y) ? delta with { Y = 0 } : delta with { X = 0 };
             if (!io.KeyCtrl && _startBox is { } box) delta += SnapBox(box.Min + delta, box.Max + delta);
             BeforeTool(LM.Get("GUI_UiEditor_UndoMove"));
-            if (_preview)
+            if (OnLive)
             {
                 if (Target() is not { } t) return;
                 var linear = t.Parent with { M31 = 0, M32 = 0 };
@@ -729,11 +926,11 @@ public sealed partial class UiEditorFrame
             foreach (float y in new[] { a.Y, (a.Y + b.Y) / 2, b.Y }) ys.Add((y, a.X, b.X));
         }
         var stage = _movie!.Stage;
-        if (_snapStage && (_preview || _timeline == 0)) Lines(Vector2.Transform(new(stage.XMin, stage.YMin), _view), Vector2.Transform(new(stage.XMax, stage.YMax), _view));
+        if (_snapStage && (_preview || _timeline == 0 || OnStage() != null)) Lines(Vector2.Transform(new(stage.XMin, stage.YMin), StageView), Vector2.Transform(new(stage.XMax, stage.YMax), StageView));
         else if (_snapStage) { var o = Vector2.Transform(Vector2.Zero, _view); xs.Add((o.X, o.Y - 20, o.Y + 20)); ys.Add((o.Y, o.X - 20, o.X + 20)); }
         if (_snapObjects)
         {
-            if (_preview)
+            if (OnLive)
             {
                 foreach (var node in _live?.Parent?.Children.Values ?? Enumerable.Empty<DisplayNode>())
                     if (!ReferenceEquals(node, _live) && node.Visible && node.LocalBounds() != null && LiveBox(node) is { } box) Lines(box.Min, box.Max);
@@ -864,7 +1061,7 @@ public sealed partial class UiEditorFrame
     {
         if (Selected is not { } o) return;
         bool sprite = _library!.Characters.TryGetValue(o.CharacterId, out var tag) && tag.Kind == SwfTagCode.DefineSprite;
-        if (ImGui.MenuItem(LM.Get("GUI_UiEditor_EditSymbol"), "", false, sprite)) SetTimeline(o.CharacterId);
+        if (ImGui.MenuItem(LM.Get("GUI_UiEditor_EditSymbol"), "", false, sprite)) EnterPlaced(o);
         if (ImGui.MenuItem(LM.Get("GUI_UiEditor_Duplicate"), "Ctrl+D")) Duplicate();
         if (ImGui.MenuItem(LM.Get("GUI_UiEditor_Forward"))) Order(1);
         if (ImGui.MenuItem(LM.Get("GUI_UiEditor_Backward"))) Order(-1);

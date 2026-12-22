@@ -50,7 +50,10 @@ public sealed partial class UiEditorFrame
         }
         else
         {
-            if (Objects.Count == 0) ImGui.TextDisabled(LM.Get("GUI_UiEditor_EmptyFrame"));
+            // In front of the timeline's own.
+            var attached = OnStage()?.Children.Values.Where(c => c.Source == null).Reverse().ToList() ?? [];
+            foreach (var node in attached) LiveNode(node);
+            if (Objects.Count == 0 && attached.Count == 0) ImGui.TextDisabled(LM.Get("GUI_UiEditor_EmptyFrame"));
             foreach (var o in Objects.Values.Reverse().ToList()) PlacedNode(o, true, 0);
         }
         _revealTree = false;
@@ -85,10 +88,10 @@ public sealed partial class UiEditorFrame
             | (leaf ? ImGuiTreeNodeFlags.Leaf : 0) | (selected ? ImGuiTreeNodeFlags.Selected : 0));
         if (dim) ImGui.PopStyleColor();
         if (selected && _revealTree) ImGui.SetScrollHereY();
-        if (ImGui.IsItemClicked()) _live = node;
+        if (ImGui.IsItemClicked()) PickNode(node);
         if (ImGui.BeginPopupContextItem("##live_menu"))
         {
-            _live = node;
+            PickNode(node);
             LiveMenu(node);
             ImGui.EndPopup();
         }
@@ -102,12 +105,12 @@ public sealed partial class UiEditorFrame
 
     private void LiveMenu(DisplayNode node)
     {
-        if (ImGui.MenuItem(LM.Get("GUI_UiEditor_EditSymbol"), "", false, OwnSymbol(node) != null)) SetTimeline(OwnSymbol(node)!.Value);
+        if (ImGui.MenuItem(LM.Get("GUI_UiEditor_EditSymbol"), "", false, OwnSymbol(node) != null)) Enter(node);
         if (ImGui.MenuItem(LM.Get("GUI_UiEditor_FindInScripts"), "", false, node.Name.Length > 0)) FindInScripts(node.Name);
         if (ImGui.MenuItem(LM.Get(node.Visible ? "GUI_UiEditor_Hide" : "GUI_UiEditor_Show"))) { node.Visible = !node.Visible; _redraw = true; }
     }
 
-    private int? OwnSymbol(DisplayNode node) => node is MovieClip { CharacterId: > 0 } c && ReferenceEquals(c.Library, _library) ? c.CharacterId : null;
+    private int? OwnSymbol(DisplayNode node) => node is MovieClip { CharacterId: > 0 } c && ReferenceEquals(c.Library, _player?.Library) && _library!.Characters.ContainsKey(c.CharacterId) ? c.CharacterId : null;
 
     private static string Icon(DisplayNode node) => node switch
     {
@@ -144,7 +147,7 @@ public sealed partial class UiEditorFrame
             | (sprite && level < 12 ? 0 : ImGuiTreeNodeFlags.Leaf) | (selected ? ImGuiTreeNodeFlags.Selected : 0));
         if (selected && _revealTree) ImGui.SetScrollHereY();
         if (own && ImGui.IsItemClicked()) Select(o.Depth, ImGui.GetIO().KeyShift || ImGui.GetIO().KeyCtrl);
-        if (sprite && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) SetTimeline(o.CharacterId);
+        if (sprite && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) { if (own) EnterPlaced(o); else SetTimeline(o.CharacterId); }
         if (own && ImGui.BeginPopupContextItem("##placed_menu"))
         {
             if (!_selection.Contains(o.Depth)) Select(o.Depth, false);
@@ -173,6 +176,8 @@ public sealed partial class UiEditorFrame
         foreach (var (id, tag) in lib.Characters.OrderBy(kv => lib.Exports.TryGetValue(kv.Key, out var n) ? n : "~" + kv.Key.ToString("D5")).ToList())
         {
             if (_exportedOnly && !lib.Exports.ContainsKey(id)) continue;
+            // Only hold a class: Scripts lists those.
+            if (lib.Exports.TryGetValue(id, out var export) && export.StartsWith("__Packages", StringComparison.Ordinal)) continue;
             string label = lib.Describe(id);
             if (_filter.Length > 0 && !label.Contains(_filter, StringComparison.OrdinalIgnoreCase)) continue;
             bool sprite = tag.Kind == SwfTagCode.DefineSprite;

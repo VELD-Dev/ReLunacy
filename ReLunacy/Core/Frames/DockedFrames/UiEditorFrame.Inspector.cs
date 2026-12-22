@@ -11,7 +11,7 @@ public sealed partial class UiEditorFrame
     private void DrawInspector()
     {
         ImGui.PushItemWidth(Math.Max(90, ImGui.GetContentRegionAvail().X * 0.6f));
-        if (_preview && _live is { Removed: false } node) DrawLive(node);
+        if (_live is { Removed: false } node) DrawLive(node);
         else if (!_preview && _selection.Count > 0) DrawPlaced();
         else if (_selectedSymbol >= 0 && _library!.Characters.ContainsKey(_selectedSymbol)) DrawSymbol(_selectedSymbol);
         else if (!_preview && _timeline != 0) DrawSymbol(_timeline);
@@ -101,6 +101,7 @@ public sealed partial class UiEditorFrame
             if (node.Source != null) ImGui.TextDisabled(LM.Get("GUI_UiEditor_PlacedByMovie"));
             else ImGui.TextColored(new Vector4(1, 0.8f, 0.35f, 1), LM.Get("GUI_UiEditor_PlacedByScript"));
             Tip(node.Source != null ? "GUI_UiEditor_PlacedByMovieTip" : "GUI_UiEditor_PlacedByScriptTip");
+            ImGui.BeginDisabled(!ReferenceEquals(_player?.Library, _library));
             if (EditMatrix(node.Matrix) is { } m) { BeforeTool(LM.Get("GUI_UiEditor_UndoValue")); Apply(m); }
             float alpha = node.Color.MulA / 2.56f;
             if (ImGui.SliderFloat(LM.Get("GUI_UiEditor_Alpha"), ref alpha, 0, 100, "%.0f%%"))
@@ -118,6 +119,7 @@ public sealed partial class UiEditorFrame
             }
             ImGui.Checkbox(LM.Get("GUI_UiEditor_Visible"), ref node.Visible);
             if (ImGui.IsItemEdited()) _redraw = true;
+            ImGui.EndDisabled();
         }
         if (node is TextField text)
         {
@@ -129,7 +131,7 @@ public sealed partial class UiEditorFrame
         if (node.Name.Length > 0 && ImGui.Button(ImGuiPlus.Label(Icons.Search, LM.Get("GUI_UiEditor_FindInScripts")))) FindInScripts(node.Name);
         if (OwnSymbol(node) is { } symbol)
         {
-            if (ImGui.Button(ImGuiPlus.Label(Icons.Pen, LM.Get("GUI_UiEditor_EditSymbol")))) { SetTimeline(symbol); return; }
+            if (ImGui.Button(ImGuiPlus.Label(Icons.Pen, LM.Get("GUI_UiEditor_EditSymbol")))) { Enter(node); return; }
             ScriptsOf(symbol);
         }
         if (!ImGui.CollapsingHeader(LM.Get("GUI_UiEditor_Variables"))) return;
@@ -245,6 +247,7 @@ public sealed partial class UiEditorFrame
         Before(LM.Get("GUI_UiEditor_UndoValue"));
         tag.Body = SwfEdit.Rectangle(id, (int)(Math.Max(1, size.X) * 20), (int)(Math.Max(1, size.Y) * 20), SwfColor.FromVector(colour)).Body;
         _library!.InvalidateShape(id);
+        _changed.Add(id);
         Changed();
     }
 
@@ -283,6 +286,7 @@ public sealed partial class UiEditorFrame
         if (!edited) return;
         Before(LM.Get("GUI_UiEditor_UndoValue"));
         tag.Body = e.Write();
+        _changed.Add(e.Id);
         Changed();
     }
 }

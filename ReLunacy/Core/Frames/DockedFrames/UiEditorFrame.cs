@@ -17,7 +17,7 @@ namespace ReLunacy.Core.Frames.DockedFrames;
 ///
 /// Two views share the stage. Preview runs the movie's ActionScript (<see cref="MoviePlayer"/>), since the menus build
 /// themselves from code, and shows the clips that made. Edit shows one symbol's timeline as the movie stores it,
-/// with the tools that change it. Both draw the tree of what is on the stage; an object a timeline placed can be moved
+/// in its place on the running menu, with the tools that change it. Both draw the tree of what is on the stage; an object a timeline placed can be moved
 /// in either. Scripts are edited in place, decompiled and compiled back into the same tag. Everything saves into the
 /// project, or exports as a LunaSDK UI patch.
 /// </summary>
@@ -117,6 +117,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         ListScripts(true);
         // A movie that draws nothing by itself is a menu its scripts build.
         _preview = true;
+        _clip = null;
         _startScript = null;
         StartPreview();
     }
@@ -207,6 +208,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _library = new SwfLibrary(_movie);
         _timeline = s.Timeline == 0 || _library.Characters.ContainsKey(s.Timeline) ? s.Timeline : 0;
         _frame = s.Frame;
+        if (_clip?.CharacterId != _timeline) _clip = _player?.Instance(_timeline);
         _lastChange = "";
         _dirty = true;
         Restructured();
@@ -218,6 +220,8 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _dirty = true;
         _redraw = true;
         _objects = null;
+        _changedAt = Environment.TickCount64;
+        _next = null;
         if (!_preview) _previewStale = true;
     }
 
@@ -227,8 +231,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _library!.Refresh();
         ListScripts(false);
         Changed();
-        _live = null;
-        if (_preview) StartPreview(); else _previewStale = true;
+        if (_preview) Reload(); else _previewStale = true;
     }
 
     // ---- Layout -----------------------------------------------------------------------------------------------
@@ -429,7 +432,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
             {
                 Open(SwfEdit.NewMovie(Math.Clamp(_newWidth, 1, 4096), Math.Clamp(_newHeight, 1, 4096), 60), null, null, file);
                 _dirty = true;
-                _preview = false;
+                Show(false);
             });
         }
         ImGui.EndDisabled();

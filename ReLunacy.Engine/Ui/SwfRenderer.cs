@@ -292,9 +292,9 @@ public sealed class SwfScene
 }
 
 /// <summary>Draws a movie's timeline as its tags place it, scripts not run.</summary>
-public sealed class SwfRenderer(SwfLibrary library, Func<int, SwfBitmap?> bitmaps, SwfFonts fonts)
+public sealed class SwfRenderer(SwfLibrary library, Func<int, SwfBitmap?> bitmaps, SwfFonts fonts, SwfScene? scene = null)
 {
-    public readonly SwfScene Scene = new();
+    public readonly SwfScene Scene = scene ?? new();
     public readonly List<SwfHit> Hits = [];
     private const int MaxDepth = 24;
 
@@ -303,7 +303,7 @@ public sealed class SwfRenderer(SwfLibrary library, Func<int, SwfBitmap?> bitmap
         DrawTimeline(library.Timeline(timelineId), frame, view, SwfColorTransform.Identity, 0, true, hidden);
 
     /// <summary>One character on its own.</summary>
-    public void Character(int id, Matrix3x2 view) => DrawCharacter(id, view, SwfColorTransform.Identity, 0);
+    public void Character(int id, Matrix3x2 view, SwfColorTransform? colour = null) => DrawCharacter(id, view, colour ?? SwfColorTransform.Identity, 0);
 
     private void DrawTimeline(List<SwfTag> timeline, int frame, Matrix3x2 m, SwfColorTransform cx, int depth, bool top, IReadOnlySet<int>? hidden)
     {
