@@ -95,16 +95,19 @@ public sealed partial class UiEditorFrame
         _previewStale = false;
         _host!.Restart();
         _model.Restart();
-        var player = new MoviePlayer(_movie!, _host.ForPlayer(GameCommand), _host.Fonts, _library);
+        string name = _overRef?.Name ?? _movieName;
+        if (_over != null && UiModInfo.Read(_modFolder) is { } mod) _host.ModText = mod.Texts(_modFolder, _language);
+        var player = new MoviePlayer(_over?.Movie ?? _movie!, _host.ForPlayer(GameCommand), _host.Fonts, _over ?? _library);
         try
         {
             player.Start();
+            if (_over != null) player.LoadOver(_library!, "luna_" + System.Text.RegularExpressions.Regex.Replace(_modGuid.Length > 0 ? _modGuid : "mod", "[^A-Za-z0-9_]", "_"));
             // The game sets a movie's variables, then calls its Init.
             _startScript ??= player.Vm.GetMember(player.Root, "Init") is not AsFunction ? ""
-                : Game == GameId.ACrackInTime ? CrackInTimeUi.StartScript(_movieName, player.Vm.GetMember(player.Root, "Debug") is AsFunction, _host.Localize)
+                : Game == GameId.ACrackInTime ? CrackInTimeUi.StartScript(name, player.Vm.GetMember(player.Root, "Debug") is AsFunction, _host.Localize)
                 : "widescreen = true;\nInit();";
             // The game poses Ratchet for the profile itself.
-            if (Game == GameId.ACrackInTime && _movieName.Equals("profile.swf", StringComparison.OrdinalIgnoreCase)) _model.ShowProfile();
+            if (Game == GameId.ACrackInTime && name.Equals("profile.swf", StringComparison.OrdinalIgnoreCase)) _model.ShowProfile();
             if (_startScript.Length > 0) player.Execute(_startScript);
         }
         catch (Exception e) when (e is As2Compiler.CompileException or As2.AssembleException or InvalidDataException) { player.Vm.Trace(e.Message); }
@@ -231,7 +234,7 @@ public sealed partial class UiEditorFrame
         // The copy inside or around the last one, before any other.
         var last = _clip;
         _clip = clip;
-        for (var up = last; _clip == null && up != null; up = up.Parent) if (!up.Removed && up.CharacterId == id && ReferenceEquals(up.Library, _player!.Library)) _clip = up;
+        for (var up = last; _clip == null && up != null; up = up.Parent) if (!up.Removed && up.CharacterId == id && ReferenceEquals(up.Library, _player!.Edited)) _clip = up;
         _clip ??= _player!.Instance(id);
         _timeline = id;
         _rolling = false;
@@ -251,10 +254,10 @@ public sealed partial class UiEditorFrame
     private void Enter(DisplayNode node)
     {
         var clip = node as MovieClip;
-        if (clip == null || OwnSymbol(clip) == null) clip = node.Parent;
-        while (clip != null && clip.Parent != null && OwnSymbol(clip) == null) clip = clip.Parent;
-        if (clip == null) return;
-        SetTimeline(OwnSymbol(clip) ?? 0, clip: clip);
+        if (clip == null || SymbolOf(clip) == null) clip = node.Parent;
+        while (clip != null && SymbolOf(clip) == null) clip = clip.Parent;
+        if (clip == null) { if (_overRef != null) _status = LM.Get("GUI_UiEditor_PartOf", _overRef.Name); return; }
+        SetTimeline(SymbolOf(clip)!.Value, clip: clip);
         if (!ReferenceEquals(clip, node) && Objects.Values.FirstOrDefault(o => ReferenceEquals(clip.Running(o), node)) is { } placed) { Select(placed.Depth, false); _revealTree = true; }
     }
 
@@ -470,6 +473,8 @@ public sealed partial class UiEditorFrame
         _canvas = ImGui.GetCursorScreenPos();
         ImGui.InvisibleButton("##ui_canvas", size, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle);
         bool hovered = ImGui.IsItemHovered();
+        // The arrow keys are the menu's under the mouse, not for going from button to button.
+        if (hovered && Focused && !_code.HasFocus && !io.WantTextInput && !ImGui.IsAnyItemActive() && !ImGui.IsWindowFocused()) ImGui.SetWindowFocus();
         if (ImGui.IsItemClicked(ImGuiMouseButton.Left) || ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.SetWindowFocus();
         HandleDrop();
 
@@ -630,15 +635,23 @@ public sealed partial class UiEditorFrame
     }
 
     /// <summary>The front object under a point that draws there: a named clip or text field, not its bare shapes.</summary>
-    private static DisplayNode? PickLive(MovieClip clip, Matrix3x2 view, Vector2 at)
+    private DisplayNode? PickLive(MovieClip clip, Matrix3x2 view, Vector2 at)
+    {
+        var hit = PickDeep(clip, view, at);
+        // The list a mod adds is moved as one: what the game's own code lays out in it stays put.
+        for (DisplayNode? up = hit; up != null; up = up.Parent) if (_player!.Places(up)) return up;
+        return hit;
+    }
+
+    private DisplayNode? PickDeep(MovieClip clip, Matrix3x2 view, Vector2 at)
     {
         foreach (var node in clip.Children.Values.Reverse())
         {
             if (!node.Visible || node.Color.MulA <= 0 || node.LocalBounds() is not { } bounds) continue;
             var m = node.Matrix * view;
             if (!SwfHit.Of(node, bounds, m).Contains(at)) continue;
-            if (node is not MovieClip inner) return node is CharacterNode && clip.Parent != null ? clip : node;
-            if (PickLive(inner, m, at) is { } deeper) return deeper;
+            if (node is not MovieClip inner) return node is CharacterNode && clip.Parent != null && !ReferenceEquals(clip, _player!.Own) ? clip : node;
+            if (PickDeep(inner, m, at) is { } deeper) return deeper;
             if (inner.Image != null || inner.Drawing != null) return inner;
         }
         return null;
@@ -660,6 +673,9 @@ public sealed partial class UiEditorFrame
         return null;
     }
 
+    private DisplayNode? PickOver(Vector2 at) =>
+        OnStage() != null && _player!.IsOver && PickLive(_player.Root, _player.Root.Matrix * StageView, at) is { } node && _player.Places(node) ? node : null;
+
     private void EnterPlaced(SwfDisplayObject o) => SetTimeline(o.CharacterId, clip: _clip?.Running(o) as MovieClip);
 
     private SwfHit? LiveBox(DisplayNode node) => node.Removed ? null : SwfHit.Of(node, node.LocalBounds() ?? default, node.GlobalMatrix() * StageView);
@@ -675,7 +691,7 @@ public sealed partial class UiEditorFrame
         if (OnLive)
         {
             if (_live is not { Removed: false } node || node.Parent == null || node.LocalBounds() is not { } b) return null;
-            if (Restarting) return null;
+            if (Restarting || !_player!.Places(node)) return null;
             var parent = node.Parent.GlobalMatrix() * StageView;
             return (SwfHit.Of(node, b, node.Matrix * parent), b, node.Matrix, parent);
         }
@@ -713,12 +729,12 @@ public sealed partial class UiEditorFrame
     private bool _alike;
 
     /// <summary>The movie changed and the menu shown is still the one before: its objects take no edits.</summary>
-    private bool Restarting => _next != null || _previewStale || !ReferenceEquals(_player?.Library, _library);
+    private bool Restarting => _next != null || _previewStale || !ReferenceEquals(_player?.Edited, _library);
 
     /// <summary>Where a timeline animates an object of the running menu; null when it only places it.</summary>
     private (int Symbol, int Depth, int Frame)? Animated(DisplayNode node)
     {
-        if (node.Source is not { } tag || As2Placement.IsScripted(node) || node.Parent is not { } clip || (clip.Parent == null ? 0 : OwnSymbol(clip)) is not { } symbol) return null;
+        if (node.Source is not { } tag || As2Placement.IsScripted(node) || node.Parent is not { } clip || SymbolOf(clip) is not { } symbol) return null;
         int depth = SwfPlace.Parse(tag).Depth;
         return LayersOf(symbol).At(depth, clip.CurrentFrame) is { Keys.Count: > 1 } ? (symbol, depth, clip.CurrentFrame) : null;
     }
@@ -842,7 +858,14 @@ public sealed partial class UiEditorFrame
             {
                 PickNode(null);
                 var hit = _hits.LastOrDefault(x => x.Contains(mouse))?.Object as SwfDisplayObject;
-                if (hit == null) { if (!io.KeyShift) _selection.Clear(); Begin(Tool.Marquee, 0, null); }
+                // What a mod's scripts put among the game's own.
+                if (hit == null && PickOver(mouse) is { } added)
+                {
+                    PickNode(added);
+                    _revealTree = true;
+                    Begin(Target() != null ? Tool.Pending : Tool.None, 0, Target());
+                }
+                else if (hit == null) { if (!io.KeyShift) _selection.Clear(); Begin(Tool.Marquee, 0, null); }
                 else
                 {
                     if (io.KeyShift || !_selection.Contains(hit.Depth)) Select(hit.Depth, io.KeyShift);

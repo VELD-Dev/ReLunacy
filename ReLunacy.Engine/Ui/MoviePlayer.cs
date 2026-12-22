@@ -16,6 +16,8 @@ public sealed class MoviePlayerHost
     public Func<string, string?> Localize { get; init; } = _ => null;
     /// <summary>Answers an FSCommand the player doesn't know; false when it doesn't either.</summary>
     public Func<string, string, bool> Command { get; init; } = (_, _) => false;
+    /// <summary>The installed mods, for a movie that asks the LunaSDK loader.</summary>
+    public Func<IReadOnlyList<UiModInfo>>? Mods { get; init; }
 }
 
 /// <summary>Something on the stage: a placed character, a text field or a movie clip.</summary>
@@ -826,6 +828,44 @@ public sealed class MoviePlayer
         Vm = new As2Vm(this) { Budget = 20_000_000 };
         Root = new MovieClip(Vm, null, Library, 0);
         Vm.Global.Define("_root", Root);
+        Edited = Library;
+        Own = Root;
+    }
+
+    // ---- A mod's movie over the game's
+
+    private readonly List<Action> _answers = [];
+    private HashSet<SwfTag>? _ownTags;
+    /// <summary>The movie being edited: the one played, or the mod's loaded over it.</summary>
+    public SwfLibrary Edited { get; private set; }
+    /// <summary>The clip holding it.</summary>
+    public MovieClip Own { get; private set; }
+    public bool IsOver => _ownTags != null;
+
+    /// <summary>Loads a mod's movie into a clip of its own on _root, as the LunaSDK loader does.</summary>
+    public void LoadOver(SwfLibrary library, string name)
+    {
+        Vm.Budget = 20_000_000;
+        _ownTags = library.Movie.AllTags().Select(t => t.Tag).ToHashSet();
+        Edited = library;
+        Own = Root.CreateEmpty(name, 100000);
+        _loadedMovies.Add(library);
+        RunInits(library);
+        Own.Load(library);
+        RunQueue();
+        FinishEntering();
+    }
+
+    internal bool Owns(SwfTag? tag) => _ownTags == null || tag != null && _ownTags.Contains(tag);
+
+    /// <summary>Whether the edited movie puts an object where it is; the rest belongs to the game's.</summary>
+    public bool Places(DisplayNode node)
+    {
+        if (_ownTags == null) return true;
+        if (ReferenceEquals(node, Own)) return false;
+        if (node.Source != null && Owns(node.Source)) return true;
+        bool By(ScriptWrite w) { int at = w.Tween ? 1 : 0; return at < w.Stack.Length && w.Stack[at].Script is { } tag && _ownTags.Contains(tag); }
+        return node.Made is { } made && By(made) || node.Writes.Where(w => w.Key is "_x" or "_y").Any(w => w.Value.Any(By));
     }
 
     /// <summary>Runs class definitions and the first frame.</summary>
@@ -884,6 +924,9 @@ public sealed class MoviePlayer
     {
         Time += seconds;
         Vm.Budget = 5_000_000;
+        var answers = _answers.ToList();
+        _answers.Clear();
+        foreach (var answer in answers) answer();
         foreach (var t in _timers.ToList())
         {
             if (!_timers.Contains(t) || Time < t.Next) continue;
@@ -1089,6 +1132,14 @@ public sealed class MoviePlayer
                 (Vm.Resolve("FSTween") as AsObject)?.Set(Vm, "static_tweenHandle", (double)t.Id);
                 return;
             }
+            case "luna.getmods" when Host.Mods is { } mods:
+                _answers.Add(() =>
+                {
+                    object? clip = Vm.Resolve(args);
+                    foreach (var mod in mods()) Vm.CallMethodSafely(clip, "luna_addMod", mod.Guid, mod.Name, mod.Version, mod.Author, mod.Description, false, "");
+                    Vm.CallMethodSafely(clip, "luna_endMods");
+                });
+                return;
             case "stoptween":
                 _tweens.RemoveAll(t => t.Id == (int)Num(0));
                 return;
@@ -1165,8 +1216,8 @@ public sealed class MoviePlayer
     }
 
     /// <summary>A clip on the stage made from a symbol, one that shows if any does.</summary>
-    public MovieClip? Instance(int symbol) => symbol == 0 ? Root
-        : Clips(Root).Where(c => !c.Removed && c.CharacterId == symbol && ReferenceEquals(c.Library, Library)).OrderByDescending(Shown).FirstOrDefault();
+    public MovieClip? Instance(int symbol) => symbol == 0 ? Own
+        : Clips(Root).Where(c => !c.Removed && c.CharacterId == symbol && ReferenceEquals(c.Library, Edited)).OrderByDescending(Shown).FirstOrDefault();
 
     /// <summary>Everything on the stage.</summary>
     internal IEnumerable<DisplayNode> Nodes() => Clips(Root).SelectMany(c => c.Children.Values);

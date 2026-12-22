@@ -9,6 +9,46 @@ namespace ReLunacy.Engine.Ui;
 /// its own clip. Several mods can inject into the same screen; the loader picks each clip's depth.</summary>
 public sealed record UiInjection(string Screen, string Movie);
 
+/// <summary>A mod as its mod.json describes it, and the screens its movies load over.</summary>
+public sealed record UiModInfo(string Guid, string Name, string Version, string Author, string Description)
+{
+    public List<UiInjection> Injections { get; } = [];
+    public string? Lang { get; private set; }
+
+    public static UiModInfo? Read(string folder)
+    {
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "mod.json"))) is not JsonObject o || Text(o, "guid") is not { Length: > 0 } guid) return null;
+            var mod = new UiModInfo(guid, Text(o, "name") ?? guid, Text(o, "version") ?? "", Text(o, "author") ?? "", Text(o, "description") ?? "");
+            if (o["ui"] is not JsonObject ui) return mod;
+            mod.Lang = Text(ui, "lang");
+            foreach (var entry in ui["inject"] as JsonArray ?? [])
+                if (entry is JsonObject i && Text(i, "screen") is { } screen && Text(i, "movie") is { } movie) mod.Injections.Add(new(screen, movie));
+            return mod;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
+    private static string? Text(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
+
+    /// <summary>The mod's texts in a language, English for those it lacks, by the tag a movie asks for.</summary>
+    public Dictionary<string, string> Texts(string folder, string language)
+    {
+        var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Lang == null) return texts;
+        foreach (string code in new[] { "en", language is "us" or "gb" ? "en" : language })
+            try
+            {
+                string path = Path.Combine(folder, Lang, code + ".json");
+                if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject o)
+                    foreach (var (key, _) in o) if (Text(o, key) is { } text) texts[$"luna.{Guid}.{key}"] = text;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        return texts;
+    }
+}
+
 /// <summary>
 /// What a mod adds to a game's UI, as the LunaSDK loader reads it: the "ui" block of the mod's mod.json, with the
 /// movies and string files it names, under the mod folder.
@@ -110,7 +150,11 @@ public sealed class UiPatch
         if (Author.Length > 0) manifest["author"] ??= Author;
         manifest["description"] ??= Description;
         manifest["games"] ??= new JsonArray(Games.Select(g => (JsonNode)JsonValue.Create(g)!).ToArray());
-        manifest["ui"] = UiBlock();
+        // Translations already in the folder stay in use.
+        var lang = (manifest["ui"] as JsonObject)?["lang"]?.DeepClone();
+        var block = UiBlock();
+        if (lang != null) block["lang"] ??= lang;
+        manifest["ui"] = block;
         File.WriteAllText(manifestPath, manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         written.Add(manifestPath);
 

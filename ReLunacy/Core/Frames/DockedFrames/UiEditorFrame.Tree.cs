@@ -110,7 +110,10 @@ public sealed partial class UiEditorFrame
         if (ImGui.MenuItem(LM.Get(node.Visible ? "GUI_UiEditor_Hide" : "GUI_UiEditor_Show"))) { node.Visible = !node.Visible; _redraw = true; }
     }
 
-    private int? OwnSymbol(DisplayNode node) => node is MovieClip { CharacterId: > 0 } c && ReferenceEquals(c.Library, _player?.Library) && _library!.Characters.ContainsKey(c.CharacterId) ? c.CharacterId : null;
+    private int? OwnSymbol(DisplayNode node) => node is MovieClip { CharacterId: > 0 } c && ReferenceEquals(c.Library, _player?.Edited) && _library!.Characters.ContainsKey(c.CharacterId) ? c.CharacterId : null;
+
+    /// <summary>The timeline of the edited movie a clip runs, 0 for the movie's own; null for the game's.</summary>
+    private int? SymbolOf(MovieClip clip) => ReferenceEquals(clip, _player?.Own) ? 0 : OwnSymbol(clip);
 
     private static string Icon(DisplayNode node) => node switch
     {
@@ -211,7 +214,7 @@ public sealed partial class UiEditorFrame
         if (!ImGui.BeginPopup("##ui_add")) return;
         ImGui.TextDisabled(LM.Get("GUI_UiEditor_AddTo", _timeline == 0 ? "_root" : _library!.Describe(_timeline)));
         // Flash puts what scripts attach above everything a timeline places.
-        if (_timeline == 0 && _player?.Root.Children.Values.Any(c => c.Source == null && c is MovieClip { Name: not "__OnEnterFrameBeacon" }) == true)
+        if (_timeline == 0 && _over == null && _player?.Root.Children.Values.Any(c => c.Source == null && c is MovieClip { Name: not "__OnEnterFrameBeacon" }) == true)
             ImGui.TextColored(new Vector4(1, 0.8f, 0.35f, 1), LM.Get("GUI_UiEditor_AddBehind"));
         ImGui.Separator();
         if (ImGui.MenuItem(ImGuiPlus.Label(Icons.Font, LM.Get("GUI_UiEditor_TextField")))) AddNew(() => SwfEdit.NewTextField(_movie!, _library!, "TEXT", 300, 40, 24));

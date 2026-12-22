@@ -102,7 +102,8 @@ public static class As2Placement
             if (!As2Compiler.Pure(key)) return null;
             own.Named = new Binary(0, "==", key, new Str(0, property));
         }
-        if (single && !own.Shared) return own;
+        bool Mine(Spot spot) => player.Owns(spot.Site.Script);
+        if (single && !own.Shared && Mine(own)) return own;
 
         // A helper's parameter: what its caller gives.
         var found = own;
@@ -117,9 +118,10 @@ public static class As2Placement
             level++;
             at = from;
             found = Make(above, outer, call, Kind.Argument, index, target);
-            if (single && !found.Shared) return found;
+            if (single && !found.Shared && Mine(found)) return found;
         }
-        return single && own.Single != null ? own : found;
+        if (single && own.Single != null && Mine(own)) return own;
+        return Mine(found) ? found : Mine(own) ? own : null;
 
         Spot Make(ScriptSite site, Tree inside, Node line, Kind how, int which, Node? of)
         {
@@ -142,6 +144,7 @@ public static class As2Placement
 
     private static Spot? Creation(MoviePlayer player, DisplayNode node, string property, ScriptWrite made)
     {
+        if (made.Stack.Length == 0 || !player.Owns(made.Stack[0].Script)) return null;
         if (Read(made.Stack[0]) is not { } tree || !tree.Actions.TryGetValue(made.Stack[0].Offset, out var at) || at.Node is not Call call) return null;
         bool start = Name(call) == "attachMovie" && call.Args.Count is 3 or 4 && (call.Args.Count == 3 || call.Args[3] is ObjectLit);
         var spot = new Spot(made.Stack[0], tree, call, start ? Kind.Start : Kind.After, 3, property)

@@ -121,9 +121,11 @@ public sealed partial class UiEditorFrame
         {
             // Whether an edit here stays.
             bool scripted = As2Placement.IsScripted(node);
-            if (!scripted) { ImGui.TextDisabled(LM.Get("GUI_UiEditor_PlacedByMovie")); Tip("GUI_UiEditor_PlacedByMovieTip"); }
+            bool ours = _player!.Places(node);
+            if (!ours) ImGui.TextDisabled(LM.Get("GUI_UiEditor_PartOf", _overRef?.Name ?? ""));
+            else if (!scripted) { ImGui.TextDisabled(LM.Get("GUI_UiEditor_PlacedByMovie")); Tip("GUI_UiEditor_PlacedByMovieTip"); }
             else DrawPlace(node);
-            ImGui.BeginDisabled(Restarting);
+            ImGui.BeginDisabled(Restarting || !ours);
             if (EditMatrix(node.Matrix) is { } m) { BeforeTool(LM.Get("GUI_UiEditor_UndoValue")); Apply(m); }
             float alpha = node.Color.MulA / 2.56f;
             if (ImGui.SliderFloat(LM.Get("GUI_UiEditor_Alpha"), ref alpha, 0, 100, "%.0f%%"))

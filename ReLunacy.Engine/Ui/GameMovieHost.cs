@@ -54,7 +54,7 @@ public sealed class GameMovieHost(GameMovieRef? movie, string? moviePath, GameId
 
     public MoviePlayerHost ForPlayer(Func<string, string, bool>? command = null) => new()
     {
-        Bitmap = Bitmap, OpenMovie = OpenMovie, Image = Image, Localize = Localize, Command = command ?? ((_, _) => false),
+        Bitmap = Bitmap, OpenMovie = OpenMovie, Image = Image, Localize = Localize, Command = command ?? ((_, _) => false), Mods = Mods,
     };
 
     private readonly Dictionary<string, byte[]> _provided = new(StringComparer.OrdinalIgnoreCase);
@@ -72,7 +72,7 @@ public sealed class GameMovieHost(GameMovieRef? movie, string? moviePath, GameId
     {
         file = Path.GetFileName(file.Replace('\\', '/'));
         if (_provided.TryGetValue(file, out var given)) return given;
-        if (movie != null) return GameMovies.ReadBeside(movie, file) ?? GameMovies.ReadBeside(movie, file.ToLowerInvariant()) ?? GameMovies.ReadBeside(movie, "fonts/" + file.ToLowerInvariant());
+        if (movie != null && (GameMovies.ReadBeside(movie, file) ?? GameMovies.ReadBeside(movie, file.ToLowerInvariant()) ?? GameMovies.ReadBeside(movie, "fonts/" + file.ToLowerInvariant())) is { } own) return own;
         if (moviePath == null || Path.GetDirectoryName(moviePath) is not { } folder || !Directory.Exists(folder)) return null;
         string? found = Directory.EnumerateFiles(folder).FirstOrDefault(f => Path.GetFileName(f).Equals(file, StringComparison.OrdinalIgnoreCase));
         return found != null ? File.ReadAllBytes(found) : null;
@@ -207,7 +207,28 @@ public sealed class GameMovieHost(GameMovieRef? movie, string? moviePath, GameId
         }
     }
 
-    public string? Localize(string tag) => Text.GetValueOrDefault(tag);
+    public string? Localize(string tag) => ModText.GetValueOrDefault(tag) ?? Text.GetValueOrDefault(tag);
+
+    /// <summary>The edited mod's own texts, by the tag its movie asks for.</summary>
+    public Dictionary<string, string> ModText = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What a Mods screen lists: the mods beside the game, or made-up ones when there are none.</summary>
+    private List<UiModInfo> Mods()
+    {
+        var list = new List<UiModInfo>();
+        for (var folder = gameFolder != null ? new DirectoryInfo(gameFolder) : null; folder != null && list.Count == 0; folder = folder.Parent)
+        {
+            string mods = Path.Combine(folder.FullName, "mods");
+            if (Directory.Exists(mods)) list = Directory.EnumerateDirectories(mods).Order().Select(UiModInfo.Read).OfType<UiModInfo>().Take(30).ToList();
+            if (folder.Name == "USRDIR") break;
+        }
+        return list.Count > 0 ? list :
+        [
+            new("sample.one", "First mod", "1.0.0", "Somebody", "A short description."),
+            new("sample.two", "Second mod", "0.3.1", "Somebody else", "Another mod, with a longer description than the first one."),
+            new("sample.three", "Third mod", "2.1.0", "Nobody", ""),
+        ];
+    }
 
     private Dictionary<string, string> Text
     {

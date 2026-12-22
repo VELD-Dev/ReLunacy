@@ -94,16 +94,15 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _movieRef = source;
         _moviePath = path;
         _movieName = name;
-        // A movie of the project's own takes its fonts from the game's.
-        _host = new GameMovieHost(source ?? (path == null ? _movies.FirstOrDefault() : null), path, Game, _gameFolder) { Language = _language };
         // The menus as the open level shows them.
         if (LunaWindow.Instance.fileManager?.SourcePath is { } source0)
         {
             int open = CrackInTimeUi.Levels.ToList().FindIndex(l => Path.GetFullPath(source0).Split('/', '\\').Contains(l.Level, StringComparer.OrdinalIgnoreCase));
             if (open >= 0) _level = open + 1;
         }
-        _host.Level = _level;
         _added.Clear();
+        if (path != null) FindMod(path);
+        SetUpHost();
         _timeline = 0;
         _frame = 0;
         _back.Clear();
@@ -123,6 +122,54 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _clip = null;
         _startScript = null;
         StartPreview();
+    }
+
+    // ---- A mod's movie over the game's screen
+
+    /// <summary>The game's movie the edited one is loaded over.</summary>
+    private GameMovieRef? _overRef;
+    private SwfLibrary? _over;
+
+    private GameMovieRef? MovieOf(string screen) => _movies.Find(m => Path.GetFileNameWithoutExtension(m.Name).Equals(screen, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>A movie in a mod's folder: the mod says which screen it goes over.</summary>
+    private void FindMod(string path)
+    {
+        for (var folder = Path.GetDirectoryName(Path.GetFullPath(path)); folder != null; folder = Path.GetDirectoryName(folder))
+        {
+            if (!File.Exists(Path.Combine(folder, "mod.json"))) continue;
+            if (UiModInfo.Read(folder) is not { } mod) return;
+            string file = Path.GetRelativePath(folder, Path.GetFullPath(path)).Replace('\\', '/');
+            if (mod.Injections.Find(i => i.Movie.Equals(file, StringComparison.OrdinalIgnoreCase)) is not { } over) return;
+            _screens[_movieName] = over.Screen;
+            if (_modGuid.Length == 0) (_modGuid, _modFolder) = (mod.Guid, folder);
+            return;
+        }
+    }
+
+    /// <summary>What the preview reads from: the game's files, and those beside the movie.</summary>
+    private void SetUpHost()
+    {
+        _over = null;
+        _overRef = _movieRef == null && _screens.GetValueOrDefault(_movieName) is { Length: > 0 } screen ? MovieOf(screen) : null;
+        if (_overRef != null)
+            try { _over = new SwfLibrary(SwfMovie.Parse(GameMovies.Read(_overRef))); }
+            catch (Exception e) when (e is IOException or InvalidDataException) { _status = e.Message; _overRef = null; }
+        // A movie of the project's own takes its fonts from the game's.
+        _host = new GameMovieHost(_movieRef ?? _overRef ?? (_moviePath == null ? _movies.FirstOrDefault() : null), _moviePath, Game, _gameFolder) { Language = _language, Level = _level };
+        if (_movieRef == null && _moviePath == null && _project != null)
+            foreach (string file in _project.UiFiles()) if (!IsMovie(file)) _host.Provide(file, _project.UiFile(file)!);
+        foreach (var (file, bytes) in _added) _host.Provide(file, bytes);
+    }
+
+    private void SetScreen(string screen)
+    {
+        _screens[_movieName] = screen;
+        SaveMod();
+        SetUpHost();
+        _startScript = null;
+        StartPreview();
+        _clip = _player!.Instance(_timeline);
     }
 
     private void OpenGame(GameMovieRef movie)
@@ -173,8 +220,6 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         {
             if (_project?.UiFile(name) is not { } bytes) return;
             Open(SwfMovie.Parse(bytes), null, null, name);
-            foreach (string file in _project.UiFiles()) if (!IsMovie(file)) _host!.Provide(file, _project.UiFile(file)!);
-            StartPreview();
         }
         catch (Exception e) when (e is IOException or InvalidDataException) { _status = e.Message; }
     }
@@ -282,13 +327,13 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
                     _timelineHeight = Math.Clamp(_timelineHeight, 90f, Math.Max(90f, stage - 140f));
                     stage -= _timelineHeight + grip;
                 }
-                if (ImGui.BeginChild("##ui_stage", new Vector2(middle, stage), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+                if (ImGui.BeginChild("##ui_stage", new Vector2(middle, stage), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoNavInputs))
                     DrawStage(deltaTime);
                 ImGui.EndChild();
                 if (timeline)
                 {
                     Splitter("##ui_split_timeline", new Vector2(middle, grip), d => _timelineHeight -= d.Y, ImGuiMouseCursor.ResizeNs);
-                    if (ImGui.BeginChild("##ui_timeline", new Vector2(middle, _timelineHeight), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse) && !_preview)
+                    if (ImGui.BeginChild("##ui_timeline", new Vector2(middle, _timelineHeight), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoNavInputs) && !_preview)
                         DrawTimeline(deltaTime);
                     ImGui.EndChild();
                 }
@@ -515,8 +560,16 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
     private void ScreenField()
     {
         string screen = _screens.GetValueOrDefault(_movieName, "");
-        if (ImGui.InputTextWithHint(LM.Get("GUI_UiEditor_Screen"), "MainMenu", ref screen, 64)) _screens[_movieName] = screen.Trim();
-        if (ImGui.IsItemDeactivatedAfterEdit()) SaveMod();
+        if (ImGui.BeginCombo(LM.Get("GUI_UiEditor_Screen"), screen))
+        {
+            if (ImGui.Selectable("-", screen.Length == 0)) SetScreen("");
+            foreach (var m in _movies)
+            {
+                string name = Path.GetFileNameWithoutExtension(m.Name);
+                if (ImGui.Selectable($"{name}##{m.EntryPath}", name.Equals(screen, StringComparison.OrdinalIgnoreCase))) SetScreen(name);
+            }
+            ImGui.EndCombo();
+        }
         Tip("GUI_UiEditor_ScreenTip");
     }
 

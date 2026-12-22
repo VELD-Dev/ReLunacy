@@ -472,6 +472,7 @@
         "GUI_UiEditor_FrameLabelTip": "Name of this frame, for gotoAndPlay.",
         "GUI_UiEditor_UndoKey": "keyframe change",
         "GUI_UiEditor_UndoFrame": "frame change",
+        "GUI_UiEditor_PartOf": "Part of {0}.",
         "GUI_UiEditor_Step": "Next frame",
         "GUI_UiEditor_Restart": "Restart",
         "GUI_UiEditor_Pad": "Controller buttons",
