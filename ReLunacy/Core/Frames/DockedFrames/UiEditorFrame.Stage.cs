@@ -196,6 +196,7 @@ public sealed partial class UiEditorFrame
         _redraw = true;
         _tool = Tool.None;
         _live = null;
+        _rolling = false;
         _playing = preview;
         if (_player == null) StartPreview();
         else if (preview && _previewStale) Reload();
@@ -233,6 +234,7 @@ public sealed partial class UiEditorFrame
         for (var up = last; _clip == null && up != null; up = up.Parent) if (!up.Removed && up.CharacterId == id && ReferenceEquals(up.Library, _player!.Library)) _clip = up;
         _clip ??= _player!.Instance(id);
         _timeline = id;
+        _rolling = false;
         _frame = Math.Clamp(_clip?.CurrentFrame ?? 0, 0, Math.Max(0, SwfLibrary.FrameCount(Timeline) - 1));
         _selection.Clear();
         _hidden.Clear();
@@ -438,9 +440,14 @@ public sealed partial class UiEditorFrame
         Tip("GUI_UiEditor_Remove");
         ImGui.EndDisabled();
 
+        ImGui.SameLine(0, 16);
+        bool shown = TimelineShown;
+        if (Toggle(Icons.Film, "ui_timeline_toggle", ref shown)) _showTimeline = shown;
+        Tip("GUI_UiEditor_Timeline");
+
         var timeline = Timeline;
         int frames = SwfLibrary.FrameCount(timeline);
-        if (frames < 2) return;
+        if (frames < 2 || shown) return;
         var labels = SwfLibrary.Labels(timeline);
         ImGui.SetNextItemWidth(labels.Count > 0 ? ImGui.GetContentRegionAvail().X - 180 : -1);
         int frame = _frame + 1;
@@ -515,7 +522,9 @@ public sealed partial class UiEditorFrame
         }
 
         if (_player != null && (_preview || OnStage() != null)) NameMissing(dl, _player.Root, 0);
-        HandleTools(dl, mouse, hovered);
+        // The picture trails the boxes while it plays.
+        if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) _rolling = false;
+        if (!_rolling) HandleTools(dl, mouse, hovered);
         dl.PopClipRect();
         if (hovered && ImGui.IsKeyPressed(ImGuiKey.F) && !io.WantTextInput && !io.KeyCtrl) _fit = true;
         Keys(hovered);
@@ -680,14 +689,14 @@ public sealed partial class UiEditorFrame
         if (OnLive)
         {
             if (_live == null) return;
-            if (As2Placement.IsScripted(_live)) _moving ??= (_live, _live.Matrix, _live.Color.MulA);
-            else if (_live.Source is { } tag)
+            if (!Defer(_live) && _live.Source is { } tag)
             {
                 var p = SwfPlace.Parse(tag);
                 p.Matrix = SwfMatrix.FromMatrix3x2(m);
                 p.WriteInto(tag);
                 _dirty = true;
                 _objects = null;
+                _layers.Clear();
             }
             _live.Matrix = m;
             _redraw = true;
@@ -695,35 +704,61 @@ public sealed partial class UiEditorFrame
         else if (Selected is { } o) SetMatrix(o, SwfMatrix.FromMatrix3x2(m));
     }
 
-    // ---- What scripts placed: a change goes into the script line that did, once it is let go of
+    // ---- What scripts placed or a timeline animates: a change goes into the script line or the keyframe, once it is let go of
 
-    private (DisplayNode Node, Matrix3x2 From, int Alpha)? _moving;
+    private (DisplayNode Node, Matrix3x2 From, int Alpha, (int Symbol, int Depth, int Frame)? Key)? _moving;
     private long _moveDue;
-    private (string Path, Matrix3x2 Matrix)? _expected;
+    private (string Path, Matrix3x2 Matrix, int? Frame)? _expected;
     /// <summary>Changes go to every object the same line places.</summary>
     private bool _alike;
 
     /// <summary>The movie changed and the menu shown is still the one before: its objects take no edits.</summary>
     private bool Restarting => _next != null || _previewStale || !ReferenceEquals(_player?.Library, _library);
 
+    /// <summary>Where a timeline animates an object of the running menu; null when it only places it.</summary>
+    private (int Symbol, int Depth, int Frame)? Animated(DisplayNode node)
+    {
+        if (node.Source is not { } tag || As2Placement.IsScripted(node) || node.Parent is not { } clip || (clip.Parent == null ? 0 : OwnSymbol(clip)) is not { } symbol) return null;
+        int depth = SwfPlace.Parse(tag).Depth;
+        return LayersOf(symbol).At(depth, clip.CurrentFrame) is { Keys.Count: > 1 } ? (symbol, depth, clip.CurrentFrame) : null;
+    }
+
+    /// <summary>Whether a change to an object waits until it is let go of. Notes where it was the first time.</summary>
+    private bool Defer(DisplayNode node)
+    {
+        if (_moving is { } moving) return ReferenceEquals(moving.Node, node);
+        var key = Animated(node);
+        if (key == null && !As2Placement.IsScripted(node)) return false;
+        // Its own animation would take it back.
+        if (key != null) _playing = false;
+        _moving = (node, node.Matrix, node.Color.MulA, key);
+        return true;
+    }
+
     private void CommitMove()
     {
         if (_moving is not { } moving || _tool != Tool.None || ImGui.IsAnyItemActive() || Environment.TickCount64 < _moveDue) return;
         _moving = null;
-        var (node, from, alpha) = moving;
+        var (node, from, alpha, key) = moving;
         if (node.Removed || Restarting) return;
         var to = node.Matrix;
         float fade = alpha > 0 ? node.Color.MulA / (float)alpha : 1;
         if (to == from && fade == 1) return;
         void Back(string status) { node.Matrix = from; node.Color = node.Color with { MulA = alpha }; _redraw = true; _status = status; }
-        Dictionary<SwfTag, byte[]> edits;
-        try { edits = As2Placement.Move(_player!, node, from, to, fade, !_alike); }
+        Dictionary<SwfTag, byte[]> edits = [];
+        if (key == null) try { edits = As2Placement.Move(_player!, node, from, to, fade, !_alike); }
         catch (Exception e) when (e is As2Compiler.CompileException or As2.AssembleException or InvalidOperationException or ArgumentException or FormatException or OverflowException) { Back(e.Message); return; }
         if (edits.Count == 0 && node.Source == null) { Back(LM.Get("GUI_UiEditor_NoLine")); return; }
         if (_scripts.Find(x => edits.ContainsKey(x.Tag) && (_drafts.ContainsKey(DraftKey(x, true)) || _drafts.ContainsKey(DraftKey(x, false)))) is { } draft) { Back(LM.Get("GUI_UiEditor_DraftFirst", draft.Title)); return; }
         Before(LM.Get("GUI_UiEditor_UndoMove"));
         foreach (var (tag, body) in edits) tag.Body = body;
-        if (edits.Count == 0)
+        if (key is { } animated)
+        {
+            var (layers, colour) = (LayersOf(animated.Symbol), node.Color);
+            if (layers.At(animated.Depth, animated.Frame) is { } span)
+                layers.SetPose(span, animated.Frame, p => p with { Matrix = SwfMatrix.FromMatrix3x2(to), Color = colour }, Centre(node.LocalBounds()));
+        }
+        else if (edits.Count == 0)
         {
             var place = SwfPlace.Parse(node.Source!);
             place.Matrix = SwfMatrix.FromMatrix3x2(to);
@@ -733,7 +768,7 @@ public sealed partial class UiEditorFrame
         _status = null;
         ListScripts(false);
         Changed();
-        _expected = (node.Path, to);
+        _expected = (node.Path, to, key?.Frame);
         Reload();
     }
 
@@ -743,6 +778,8 @@ public sealed partial class UiEditorFrame
         if (_expected is not { } expected) return;
         _expected = null;
         if (_player!.Find(expected.Path) is not { } node) return;
+        // Back on the frame it was changed on.
+        if (expected.Frame is { } frame) { node.Parent?.Hold(frame); if (node.Removed) return; }
         var (a, b) = (node.Matrix, expected.Matrix);
         bool there = Vector2.Distance(new(a.M31, a.M32), new(b.M31, b.M32)) < 25 && Vector2.Distance(new(a.M11, a.M12), new(b.M11, b.M12)) < 0.02f && Vector2.Distance(new(a.M21, a.M22), new(b.M21, b.M22)) < 0.02f;
         if (!there) _status = LM.Get("GUI_UiEditor_MovedBack", node.Name);
@@ -750,11 +787,7 @@ public sealed partial class UiEditorFrame
 
     private void SetMatrix(SwfDisplayObject o, SwfMatrix m)
     {
-        if (o.Source == null) return;
-        var p = SwfPlace.Parse(o.Source);
-        p.Matrix = m;
-        p.WriteInto(o.Source);
-        Changed();
+        SetPose(o, p => p with { Matrix = m });
     }
 
     private static readonly Vector2[] HandlePlaces = [new(0, 0), new(0.5f, 0), new(1, 0), new(1, 0.5f), new(1, 1), new(0.5f, 1), new(0, 1), new(0, 0.5f)];
@@ -910,7 +943,7 @@ public sealed partial class UiEditorFrame
     /// <summary>A change to what a script placed is saved when it is let go of.</summary>
     private void BeforeTool(string what)
     {
-        if (!OnLive || _live is { Source: not null } node && !As2Placement.IsScripted(node)) Before(what);
+        if (!OnLive || _live is { Source: not null } node && !As2Placement.IsScripted(node) && Animated(node) == null) Before(what);
     }
 
     private void Drag(Vector2 mouse)
@@ -1116,6 +1149,7 @@ public sealed partial class UiEditorFrame
         if (other < 0) return;
         Before(LM.Get("GUI_UiEditor_UndoOrder"));
         SwfEdit.SwapDepths(Timeline, o.Depth, other);
+        if (_pins.TryGetValue(_timeline, out var pins)) (pins[o.Depth], pins[other]) = (pins.GetValueOrDefault(other, []), pins.GetValueOrDefault(o.Depth, []));
         Restructured();
         Select(other, false);
     }

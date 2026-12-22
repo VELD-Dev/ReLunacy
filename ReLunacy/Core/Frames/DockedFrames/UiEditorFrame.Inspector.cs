@@ -129,9 +129,9 @@ public sealed partial class UiEditorFrame
             if (ImGui.SliderFloat(LM.Get("GUI_UiEditor_Alpha"), ref alpha, 0, 100, "%.0f%%"))
             {
                 BeforeTool(LM.Get("GUI_UiEditor_UndoValue"));
-                if (scripted) _moving ??= (node, node.Matrix, node.Color.MulA);
+                bool later = Defer(node);
                 node.Color = node.Color with { MulA = (int)(alpha * 2.56f) };
-                if (!scripted && node.Source is { } tag)
+                if (!later && node.Source is { } tag)
                 {
                     var p = SwfPlace.Parse(tag);
                     p.ColorTransform = node.Color;
@@ -200,13 +200,14 @@ public sealed partial class UiEditorFrame
         ImGui.SeparatorText(o.Name ?? _library!.Describe(o.CharacterId));
         ImGui.TextDisabled($"{_library!.Describe(o.CharacterId)}, {LM.Get("GUI_UiEditor_Depth", o.Depth)}");
         if (o.Source == null) return;
-        var place = SwfPlace.Parse(o.Source);
-        string name = place.Name ?? o.Name ?? "";
+        string name = o.Name ?? "";
         if (ImGui.InputText(LM.Get("GUI_UiEditor_InstanceName"), ref name, 128, ImGuiInputTextFlags.EnterReturnsTrue))
         {
             Before(LM.Get("GUI_UiEditor_UndoValue"));
+            var placement = Layers.At(o.Depth, _frame)?.Placement ?? o.Source;
+            var place = SwfPlace.Parse(placement);
             place.Name = name.Length > 0 ? name : null;
-            place.WriteInto(o.Source);
+            place.WriteInto(placement);
             Changed();
         }
         Tip("GUI_UiEditor_InstanceNameTip");
@@ -223,9 +224,7 @@ public sealed partial class UiEditorFrame
         changed |= ImGui.ColorEdit3(LM.Get("GUI_UiEditor_Tint"), ref tint);
         if (!changed) return;
         Before(LM.Get("GUI_UiEditor_UndoValue"));
-        place.ColorTransform = cx with { MulA = (int)(alpha * 2.56f), MulR = (int)(tint.X * 256), MulG = (int)(tint.Y * 256), MulB = (int)(tint.Z * 256) };
-        place.WriteInto(o.Source);
-        Changed();
+        SetPose(o, p => p with { Color = cx with { MulA = (int)(alpha * 2.56f), MulR = (int)(tint.X * 256), MulG = (int)(tint.Y * 256), MulB = (int)(tint.Z * 256) } });
     }
 
     // ---- Symbols -------------------------------------------------------------------------------------------------------------------

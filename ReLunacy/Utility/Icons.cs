@@ -90,6 +90,9 @@ public static class Icons
     public const string Redo = "\uf2f9";  // rotate-right
     public const string Stop = "\uf04d";
     public const string StepForward = "\uf051";
+    public const string StepBackward = "\uf048";
+    public const string Film = "\uf008";
+    public const string Key = "\uf084";
     public const string Copy = "\uf0c5";
     public const string Pen = "\uf304";
     public const string Magnet = "\uf076";

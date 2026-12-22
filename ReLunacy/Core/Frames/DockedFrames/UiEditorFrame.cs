@@ -111,6 +111,9 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _hidden.Clear();
         _undo.Clear();
         _redo.Clear();
+        _pins.Clear();
+        _layers.Clear();
+        _rolling = false;
         _dirty = false;
         _fit = true;
         _status = null;
@@ -178,12 +181,12 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
 
     // ---- Undo -------------------------------------------------------------------------------------------------
 
-    private readonly record struct Snapshot(byte[] Movie, int Timeline, int Frame, string What);
+    private readonly record struct Snapshot(byte[] Movie, int Timeline, int Frame, string What, Dictionary<int, Dictionary<int, (int Frame, bool Tween)[]>> Pins);
     private readonly List<Snapshot> _undo = [], _redo = [];
     private string _lastChange = "";
     private long _lastChangeAt;
 
-    private Snapshot Take(string what) => new(_movie!.Write(), _timeline, _frame, what);
+    private Snapshot Take(string what) => new(_movie!.Write(), _timeline, _frame, what, _pins.ToDictionary(p => p.Key, p => new Dictionary<int, (int Frame, bool Tween)[]>(p.Value)));
 
     /// <summary>Call ahead of a change. Changes of the same kind in quick succession (a dragged value) undo as one.</summary>
     private void Before(string what)
@@ -208,6 +211,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _library = new SwfLibrary(_movie);
         _timeline = s.Timeline == 0 || _library.Characters.ContainsKey(s.Timeline) ? s.Timeline : 0;
         _frame = s.Frame;
+        _pins = s.Pins;
         if (_clip?.CharacterId != _timeline) _clip = _player?.Instance(_timeline);
         _lastChange = "";
         _dirty = true;
@@ -220,6 +224,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _dirty = true;
         _redraw = true;
         _objects = null;
+        _layers.Clear();
         _changedAt = Environment.TickCount64;
         _next = null;
         if (!_preview) _previewStale = true;
@@ -271,9 +276,22 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
             {
                 _codeHeight = Math.Clamp(_codeHeight, 100f, Math.Max(100f, avail.Y - 160f));
                 float stage = code ? avail.Y - _codeHeight - grip : avail.Y;
+                bool timeline = TimelineShown;
+                if (timeline)
+                {
+                    _timelineHeight = Math.Clamp(_timelineHeight, 90f, Math.Max(90f, stage - 140f));
+                    stage -= _timelineHeight + grip;
+                }
                 if (ImGui.BeginChild("##ui_stage", new Vector2(middle, stage), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
                     DrawStage(deltaTime);
                 ImGui.EndChild();
+                if (timeline)
+                {
+                    Splitter("##ui_split_timeline", new Vector2(middle, grip), d => _timelineHeight -= d.Y, ImGuiMouseCursor.ResizeNs);
+                    if (ImGui.BeginChild("##ui_timeline", new Vector2(middle, _timelineHeight), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse) && !_preview)
+                        DrawTimeline(deltaTime);
+                    ImGui.EndChild();
+                }
                 if (code) Splitter("##ui_split_code", new Vector2(middle, grip), d => _codeHeight -= d.Y, ImGuiMouseCursor.ResizeNs);
             }
             if (code)
@@ -326,6 +344,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         else if (io.KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.Y)) History(_redo, _undo);
         else if (io.KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.D)) Duplicate();
         else if (ImGui.IsKeyPressed(ImGuiKey.Delete)) RemoveSelected();
+        else if (TimelineShown) TimelineKeys();
     }
 
     // ---- Toolbar ------------------------------------------------------------------------------------------------

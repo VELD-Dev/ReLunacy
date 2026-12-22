@@ -298,11 +298,10 @@ public static class SwfEdit
         }
         if (!placedHere)
         {
-            timeline.Insert(SwfLibrary.FrameEnd(timeline, frame), new SwfTag { Code = (int)SwfTagCode.RemoveObject2, Body = [(byte)depth, (byte)(depth >> 8)] });
-            return;
+            timeline.Insert(end = SwfLibrary.FrameEnd(timeline, frame), new SwfTag { Code = (int)SwfTagCode.RemoveObject2, Body = [(byte)depth, (byte)(depth >> 8)] });
         }
         // Later moves and removals of that instance go with it, up to the next one put on the depth.
-        for (int i = SwfLibrary.FrameEnd(timeline, frame); i < timeline.Count; i++)
+        for (int i = placedHere ? SwfLibrary.FrameEnd(timeline, frame) : end + 1; i < timeline.Count; i++)
         {
             if (timeline[i].Kind == SwfTagCode.RemoveObject2 && (timeline[i].Body[0] | timeline[i].Body[1] << 8) == depth) { timeline.RemoveAt(i); break; }
             if (!SwfPlace.IsPlace(timeline[i]) || SwfPlace.Parse(timeline[i]) is not { } p || p.Depth != depth) continue;

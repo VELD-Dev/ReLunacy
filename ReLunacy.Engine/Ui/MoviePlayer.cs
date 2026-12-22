@@ -600,7 +600,13 @@ public sealed class MovieClip : DisplayNode
         ShowFrame(CurrentFrame + 1 < _frames.Count ? CurrentFrame + 1 : 0);
     }
 
-    private void ShowFrame(int frame)
+    /// <summary>Puts its timeline on a frame without running what the frame does.</summary>
+    public void Hold(int frame)
+    {
+        if (frame >= 0 && frame < _frames.Count && frame != CurrentFrame) ShowFrame(frame, false);
+    }
+
+    private void ShowFrame(int frame, bool run = true)
     {
         int from = CurrentFrame;
         CurrentFrame = frame;
@@ -617,6 +623,7 @@ public sealed class MovieClip : DisplayNode
                 Place(Library, w.CharacterId, w.Name ?? Unnamed(), w.Depth + TimelineDepth, null, n => { n.Matrix = w.Matrix.ToMatrix3x2(); n.Color = w.ColorTransform; n.Source = w.Source; Clip(n, w.ClipDepth); });
             }
         }
+        if (!run) return;
         for (int i = _frames[frame].Start; i < _frames[frame].End; i++)
             if (_timeline[i].Kind == SwfTagCode.DoAction) Vm.Player.Queue(this, _timeline[i]);
     }
@@ -712,13 +719,15 @@ public sealed class MovieClip : DisplayNode
         {
             while (masks.TryPeek(out int until) && depth > until) { scene.PopMask(); masks.Pop(); }
             if (o != null && edit.Hidden.Contains(o.Depth)) continue;
-            bool off = node != null && (!node.Visible || node.Color.MulA <= 0 && node.Color.AddA <= 0);
+            // The running copy may stand on another frame: its colour only counts when a script set it.
+            var shown = node is { Taken: false } && o != null ? o.ColorTransform : node?.Color ?? SwfColorTransform.Identity;
+            bool off = node != null && (!node.Visible || shown.MulA <= 0 && shown.AddA <= 0);
             if (off && (o == null || !edit.Selected.Contains(o.Depth))) continue;
             if (node != null && player.IsMask(node)) continue;
             var om = (o?.Matrix.ToMatrix3x2() ?? node!.Matrix) * m;
             var cx = o?.ColorTransform ?? node!.Color;
             // Placed clear for a script to fade in.
-            if (o != null && node != null && cx.MulA <= 0) cx = node.Color;
+            if (o != null && node is { Taken: true } && cx.MulA <= 0) cx = node.Color;
             void Paint(SwfColorTransform colour)
             {
                 if (node != null && (o == null || !edit.Changed.Contains(o.CharacterId))) node.Draw(scene, om, colour, player);
