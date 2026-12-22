@@ -53,6 +53,19 @@ public static class As2
         return sb.ToString();
     }
 
+    /// <summary>Part of a script on its own (a function), given the constant pool in force there.</summary>
+    internal static string DisassembleRange(byte[] code, int start, int end, IEnumerable<string> constants)
+    {
+        var targets = new SortedSet<int>();
+        CollectTargets(code, start, end, targets);
+        var labels = new Dictionary<int, string>();
+        foreach (int t in targets) labels[t] = $"L{labels.Count + 1}";
+        var sb = new StringBuilder();
+        Emit(code, start, end, 0, labels, [.. constants], sb);
+        if (labels.TryGetValue(end, out var last)) sb.Append(last).Append(":\n");
+        return sb.ToString();
+    }
+
     private static void CollectTargets(byte[] b, int start, int end, SortedSet<int> targets)
     {
         int o = start;

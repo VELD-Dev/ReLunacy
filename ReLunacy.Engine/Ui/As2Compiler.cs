@@ -1,516 +1,88 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
+using static ReLunacy.Engine.Ui.As2Syntax;
 
 namespace ReLunacy.Engine.Ui;
 
 /// <summary>
-/// Compiles a subset of ActionScript 2 to action byte code (through <see cref="As2"/>'s assembler text): var,
-/// function (statement and expression), if/else, while, do/while, for, for-in, break/continue, return, the usual
-/// operators, array/object literals, new, typeof, delete, trace(), fscommand(), getURL(). Locals use DefineLocal;
-/// functions are DefineFunction (v1), so this/arguments/_root/_parent/_global resolve as in Flash.
-/// Not supported: classes, with, switch, try, labels.
+/// Compiles ActionScript 2 to action byte code, through <see cref="As2"/>'s assembler text, the way Flash's compiler
+/// writes it: locals in registers, class wrappers, one constant pool. Functions that print the same as in the
+/// decompiled original keep the original's code. Not supported: try, interface, import. Members are written out in
+/// full (this.x), as the decompiler shows them.
 /// </summary>
-public static class As2Compiler
+public static partial class As2Compiler
 {
     public sealed class CompileException(int line, string message) : Exception($"line {line}: {message}")
     {
         public int Line = line;
+        public string Reason = message;
     }
 
-    public static byte[] Compile(string source) => As2.Assemble(ToAssembly(source));
+    public static byte[] Compile(string source, As2Source? original = null) => As2.Assemble(ToAssembly(source, original));
 
-    public static string ToAssembly(string source)
+    public static string ToAssembly(string source, As2Source? original = null)
     {
         var p = new Parser(Lexer.Lex(source));
-        var c = new Codegen();
+        var c = new Codegen(original);
         while (!p.AtEnd) c.Statement(p.Statement());
-        return c.Text;
+        return Pool(c.Text) + c.Text;
     }
 
-    // ---- Lexer ---------------------------------------------------------------------------------------------
-
-    private enum T { Ident, Number, String, Punct, End }
-
-    private readonly record struct Token(T Kind, string Text, int Line, double Number = 0);
-
-    private static class Lexer
+    /// <summary>The constant pool for a script: every string it pushes, as far as one action holds.</summary>
+    private static string Pool(string text)
     {
-        private static readonly string[] Puncts =
-        [
-            ">>>=", "===", "!==", ">>>", "<<=", ">>=", "==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "%=",
-            "&=", "|=", "^=", "<<", ">>", "{", "}", "(", ")", "[", "]", ";", ",", ".", "<", ">", "+", "-", "*", "/", "%", "&", "|",
-            "^", "!", "~", "?", ":", "=",
-        ];
-
-        public static List<Token> Lex(string s)
-        {
-            var list = new List<Token>();
-            int i = 0, line = 1;
-            while (i < s.Length)
+        var seen = new HashSet<string>();
+        var list = new List<string>();
+        int size = 4;
+        foreach (Match m in PushStrings().Matches(text))
+            foreach (Capture c in m.Groups[1].Captures)
             {
-                char c = s[i];
-                if (c == '\n') { line++; i++; continue; }
-                if (char.IsWhiteSpace(c)) { i++; continue; }
-                if (c == '/' && i + 1 < s.Length && s[i + 1] == '/') { while (i < s.Length && s[i] != '\n') i++; continue; }
-                if (c == '/' && i + 1 < s.Length && s[i + 1] == '*')
-                {
-                    i += 2;
-                    while (i + 1 < s.Length && !(s[i] == '*' && s[i + 1] == '/')) { if (s[i] == '\n') line++; i++; }
-                    i += 2;
-                    continue;
-                }
-                if (char.IsLetter(c) || c is '_' or '$')
-                {
-                    int st = i;
-                    while (i < s.Length && (char.IsLetterOrDigit(s[i]) || s[i] is '_' or '$')) i++;
-                    list.Add(new Token(T.Ident, s[st..i], line));
-                    continue;
-                }
-                if (char.IsDigit(c) || (c == '.' && i + 1 < s.Length && char.IsDigit(s[i + 1])))
-                {
-                    int st = i;
-                    double v;
-                    if (c == '0' && i + 1 < s.Length && s[i + 1] is 'x' or 'X')
-                    {
-                        i += 2;
-                        while (i < s.Length && Uri.IsHexDigit(s[i])) i++;
-                        v = long.Parse(s[(st + 2)..i], NumberStyles.HexNumber);
-                    }
-                    else
-                    {
-                        while (i < s.Length && (char.IsDigit(s[i]) || s[i] == '.')) i++;
-                        if (i < s.Length && s[i] is 'e' or 'E')
-                        {
-                            i++;
-                            if (i < s.Length && s[i] is '+' or '-') i++;
-                            while (i < s.Length && char.IsDigit(s[i])) i++;
-                        }
-                        v = double.Parse(s[st..i], CultureInfo.InvariantCulture);
-                    }
-                    list.Add(new Token(T.Number, s[st..i], line, v));
-                    continue;
-                }
-                if (c is '"' or '\'')
-                {
-                    char q = c;
-                    i++;
-                    var sb = new StringBuilder();
-                    while (i < s.Length && s[i] != q)
-                    {
-                        if (s[i] == '\n') throw new CompileException(line, "unterminated string");
-                        if (s[i] == '\\' && i + 1 < s.Length)
-                        {
-                            i++;
-                            char e = s[i++];
-                            switch (e)
-                            {
-                                case 'n': sb.Append('\n'); break;
-                                case 'r': sb.Append('\r'); break;
-                                case 't': sb.Append('\t'); break;
-                                case 'u': sb.Append((char)Convert.ToInt32(s.Substring(i, 4), 16)); i += 4; break;
-                                case 'x': sb.Append((char)Convert.ToInt32(s.Substring(i, 2), 16)); i += 2; break;
-                                default: sb.Append(e); break;
-                            }
-                            continue;
-                        }
-                        sb.Append(s[i++]);
-                    }
-                    if (i >= s.Length) throw new CompileException(line, "unterminated string");
-                    i++;
-                    list.Add(new Token(T.String, sb.ToString(), line));
-                    continue;
-                }
-                string? p = Puncts.FirstOrDefault(x => string.CompareOrdinal(s, i, x, 0, x.Length) == 0);
-                if (p == null) throw new CompileException(line, $"unexpected '{c}'");
-                list.Add(new Token(T.Punct, p, line));
-                i += p.Length;
+                int bytes = Encoding.UTF8.GetByteCount(c.Value);
+                if (size + bytes > 60000 || !seen.Add(c.Value)) continue;
+                size += bytes;
+                list.Add(c.Value);
             }
-            list.Add(new Token(T.End, "", line));
-            return list;
-        }
+        return list.Count == 0 ? "" : "ConstantPool " + string.Join(", ", list) + "\n";
     }
 
-    // ---- AST -----------------------------------------------------------------------------------------------
+    [GeneratedRegex("""^ *Push (?:[^"\n]*("(?:[^"\\\n]|\\.)*"))+""", RegexOptions.Multiline)]
+    private static partial Regex PushStrings();
 
-    private abstract record Node(int Line);
-    private sealed record Num(int Line, double Value, bool IsInt) : Node(Line);
-    private sealed record Str(int Line, string Value) : Node(Line);
-    private sealed record Lit(int Line, string Word) : Node(Line); // true false null undefined
-    private sealed record Id(int Line, string Name) : Node(Line);
-    private sealed record Member(int Line, Node Obj, Node Key) : Node(Line); // Key: Str for .name
-    private sealed record Call(int Line, Node Callee, List<Node> Args) : Node(Line);
-    private sealed record New(int Line, Node Callee, List<Node> Args) : Node(Line);
-    private sealed record Unary(int Line, string Op, Node Arg) : Node(Line);
-    private sealed record Update(int Line, string Op, bool Prefix, Node Target) : Node(Line);
-    private sealed record Binary(int Line, string Op, Node A, Node B) : Node(Line);
-    private sealed record Assign(int Line, string Op, Node Target, Node Value) : Node(Line);
-    private sealed record Cond(int Line, Node Test, Node A, Node B) : Node(Line);
-    private sealed record ArrayLit(int Line, List<Node> Items) : Node(Line);
-    private sealed record ObjectLit(int Line, List<(string Key, Node Value)> Props) : Node(Line);
-    private sealed record Func(int Line, string Name, List<string> Params, List<Node> Body) : Node(Line);
+    [GeneratedRegex(@"^( *(?:If|Jump) )L(\d+)$|^L(\d+):$", RegexOptions.Multiline)]
+    private static partial Regex Labels();
 
-    private sealed record VarDecl(int Line, List<(string Name, Node? Init)> Vars) : Node(Line);
-    private sealed record ExprStmt(int Line, Node Expr) : Node(Line);
-    private sealed record If(int Line, Node Test, Node Then, Node? Else) : Node(Line);
-    private sealed record While(int Line, Node Test, Node Body, bool Do) : Node(Line);
-    private sealed record For(int Line, Node? Init, Node? Test, Node? Step, Node Body) : Node(Line);
-    private sealed record ForIn(int Line, string Name, bool Declare, Node Obj, Node Body) : Node(Line);
-    private sealed record Block(int Line, List<Node> Body) : Node(Line);
-    private sealed record Return(int Line, Node? Value) : Node(Line);
-    private sealed record Jump(int Line, bool IsBreak) : Node(Line);
-    private sealed record Empty(int Line) : Node(Line);
+    /// <summary>The properties a class's __get__x/__set__x functions make, in the order Flash adds them.</summary>
+    internal static List<string> Properties(List<ClassMember> members) =>
+        members.Where(m => !m.Static && m.Value is Func && (m.Name.StartsWith("__get__") || m.Name.StartsWith("__set__")))
+            .Select(m => m.Name[7..]).Distinct().Order(StringComparer.Ordinal).ToList();
 
-    // ---- Parser --------------------------------------------------------------------------------------------
-
-    private sealed class Parser(List<Token> tokens)
+    /// <summary>Reading it twice changes nothing: Flash repeats the target of += and ++ in the code.</summary>
+    internal static bool Pure(Node n) => n switch
     {
-        private int _p;
-        private Token Cur => tokens[_p];
-        public bool AtEnd => Cur.Kind == T.End;
-
-        private bool Is(string punct) => Cur.Kind == T.Punct && Cur.Text == punct;
-        private bool IsWord(string w) => Cur.Kind == T.Ident && Cur.Text == w;
-        private Token Next() => tokens[_p++];
-        private CompileException Error(string m) => new(Cur.Line, m);
-
-        private void Expect(string punct)
-        {
-            if (!Is(punct)) throw Error($"expected '{punct}', found '{Cur.Text}'");
-            _p++;
-        }
-
-        private bool Take(string punct)
-        {
-            if (!Is(punct)) return false;
-            _p++;
-            return true;
-        }
-
-        private string Ident()
-        {
-            if (Cur.Kind != T.Ident) throw Error($"expected a name, found '{Cur.Text}'");
-            return Next().Text;
-        }
-
-        private void Semi() => Take(";");
-
-        public Node Statement()
-        {
-            int line = Cur.Line;
-            if (Take(";")) return new Empty(line);
-            if (Take("{"))
-            {
-                var body = new List<Node>();
-                while (!Take("}")) { if (AtEnd) throw Error("missing '}'"); body.Add(Statement()); }
-                return new Block(line, body);
-            }
-            if (Cur.Kind == T.Ident)
-            {
-                switch (Cur.Text)
-                {
-                    case "var":
-                    {
-                        _p++;
-                        var vars = new List<(string, Node?)>();
-                        do
-                        {
-                            string name = Ident();
-                            if (Take(":")) Ident(); // type annotation
-                            vars.Add((name, Take("=") ? Assignment() : null));
-                        } while (Take(","));
-                        Semi();
-                        return new VarDecl(line, vars);
-                    }
-                    case "function" when tokens[_p + 1].Kind == T.Ident:
-                        _p++;
-                        return Function(Ident(), line);
-                    case "if":
-                    {
-                        _p++;
-                        Expect("(");
-                        var test = Expression();
-                        Expect(")");
-                        var then = Statement();
-                        Node? els = null;
-                        if (IsWord("else")) { _p++; els = Statement(); }
-                        return new If(line, test, then, els);
-                    }
-                    case "while":
-                    {
-                        _p++;
-                        Expect("(");
-                        var test = Expression();
-                        Expect(")");
-                        return new While(line, test, Statement(), false);
-                    }
-                    case "do":
-                    {
-                        _p++;
-                        var body = Statement();
-                        if (!IsWord("while")) throw Error("expected 'while'");
-                        _p++;
-                        Expect("(");
-                        var test = Expression();
-                        Expect(")");
-                        Semi();
-                        return new While(line, test, body, true);
-                    }
-                    case "for":
-                    {
-                        _p++;
-                        Expect("(");
-                        int save = _p;
-                        bool declare = IsWord("var");
-                        if (declare) _p++;
-                        if (Cur.Kind == T.Ident && tokens[_p + 1].Kind == T.Ident && tokens[_p + 1].Text == "in")
-                        {
-                            string name = Ident();
-                            _p++;
-                            var obj = Expression();
-                            Expect(")");
-                            return new ForIn(line, name, declare, obj, Statement());
-                        }
-                        _p = save;
-                        Node? init = null, test = null, step = null;
-                        if (!Is(";")) init = IsWord("var") ? Statement() : new ExprStmt(line, Expression());
-                        else _p++;
-                        if (init is ExprStmt) Expect(";");
-                        if (!Is(";")) test = Expression();
-                        Expect(";");
-                        if (!Is(")")) step = Expression();
-                        Expect(")");
-                        return new For(line, init, test, step, Statement());
-                    }
-                    case "return":
-                    {
-                        _p++;
-                        Node? value = Is(";") || Is("}") ? null : Expression();
-                        Semi();
-                        return new Return(line, value);
-                    }
-                    case "break" or "continue":
-                    {
-                        bool isBreak = Next().Text == "break";
-                        Semi();
-                        return new Jump(line, isBreak);
-                    }
-                    case "class" or "with" or "switch" or "try" or "throw" or "import" or "interface":
-                        throw Error($"'{Cur.Text}' isn't supported");
-                }
-            }
-            var e = Expression();
-            Semi();
-            return new ExprStmt(line, e);
-        }
-
-        private Func Function(string name, int line)
-        {
-            Expect("(");
-            var ps = new List<string>();
-            while (!Take(")"))
-            {
-                ps.Add(Ident());
-                if (Take(":")) Ident();
-                Take(",");
-            }
-            if (Take(":")) Ident(); // return type
-            Expect("{");
-            var body = new List<Node>();
-            while (!Take("}")) { if (AtEnd) throw Error("missing '}'"); body.Add(Statement()); }
-            return new Func(line, name, ps, body);
-        }
-
-        public Node Expression()
-        {
-            var e = Assignment();
-            while (Is(","))
-            {
-                // Comma: evaluate both, keep the last. Rare; do it as a binary op.
-                int line = Next().Line;
-                e = new Binary(line, ",", e, Assignment());
-            }
-            return e;
-        }
-
-        private static readonly HashSet<string> AssignOps = ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>="];
-
-        private Node Assignment()
-        {
-            var left = Conditional();
-            if (Cur.Kind == T.Punct && AssignOps.Contains(Cur.Text))
-            {
-                var op = Next();
-                if (left is not (Id or Member)) throw new CompileException(op.Line, "can't assign to that");
-                return new Assign(op.Line, op.Text, left, Assignment());
-            }
-            return left;
-        }
-
-        private Node Conditional()
-        {
-            var test = BinaryOp(0);
-            if (!Is("?")) return test;
-            int line = Next().Line;
-            var a = Assignment();
-            Expect(":");
-            return new Cond(line, test, a, Assignment());
-        }
-
-        private static readonly string[][] Levels =
-        [
-            ["||"], ["&&"], ["|"], ["^"], ["&"], ["==", "!=", "===", "!=="], ["<", ">", "<=", ">=", "instanceof"],
-            ["<<", ">>", ">>>"], ["+", "-"], ["*", "/", "%"],
-        ];
-
-        private Node BinaryOp(int level)
-        {
-            if (level == Levels.Length) return UnaryOp();
-            var left = BinaryOp(level + 1);
-            while ((Cur.Kind == T.Punct || (Cur.Kind == T.Ident && Cur.Text == "instanceof")) && Levels[level].Contains(Cur.Text))
-            {
-                var op = Next();
-                left = new Binary(op.Line, op.Text, left, BinaryOp(level + 1));
-            }
-            return left;
-        }
-
-        private Node UnaryOp()
-        {
-            int line = Cur.Line;
-            if (Cur.Kind == T.Punct && Cur.Text is "!" or "-" or "+" or "~")
-                return new Unary(line, Next().Text, UnaryOp());
-            if (Cur.Kind == T.Punct && Cur.Text is "++" or "--")
-            {
-                string op = Next().Text;
-                var target = UnaryOp();
-                if (target is not (Id or Member)) throw Error("can't increment that");
-                return new Update(line, op, true, target);
-            }
-            if (IsWord("typeof") || IsWord("delete") || IsWord("void"))
-                return new Unary(line, Next().Text, UnaryOp());
-            return Postfix();
-        }
-
-        private Node Postfix()
-        {
-            var e = CallChain();
-            if (Cur.Kind == T.Punct && Cur.Text is "++" or "--")
-            {
-                if (e is not (Id or Member)) throw Error("can't increment that");
-                return new Update(Cur.Line, Next().Text, false, e);
-            }
-            return e;
-        }
-
-        private Node CallChain()
-        {
-            Node e;
-            int line = Cur.Line;
-            if (IsWord("new"))
-            {
-                _p++;
-                Node callee = Primary();
-                while (Is(".") || Is("["))
-                    callee = Is(".") ? DotMember(callee) : IndexMember(callee);
-                var args = Is("(") ? Args() : [];
-                e = new New(line, callee, args);
-            }
-            else e = Primary();
-            while (true)
-            {
-                if (Is(".")) e = DotMember(e);
-                else if (Is("[")) e = IndexMember(e);
-                else if (Is("(")) e = new Call(Cur.Line, e, Args());
-                else return e;
-            }
-        }
-
-        private Node DotMember(Node obj)
-        {
-            int line = Next().Line;
-            return new Member(line, obj, new Str(line, Ident()));
-        }
-
-        private Node IndexMember(Node obj)
-        {
-            int line = Next().Line;
-            var key = Expression();
-            Expect("]");
-            return new Member(line, obj, key);
-        }
-
-        private List<Node> Args()
-        {
-            Expect("(");
-            var list = new List<Node>();
-            while (!Take(")"))
-            {
-                list.Add(Assignment());
-                if (!Is(")")) Expect(",");
-            }
-            return list;
-        }
-
-        private Node Primary()
-        {
-            var t = Cur;
-            switch (t.Kind)
-            {
-                case T.Number:
-                    _p++;
-                    bool isInt = t.Number == Math.Floor(t.Number) && t.Number is >= int.MinValue and <= int.MaxValue && !t.Text.Contains('.') && !t.Text.Contains('e') && !t.Text.Contains('E');
-                    return new Num(t.Line, t.Number, isInt);
-                case T.String:
-                    _p++;
-                    return new Str(t.Line, t.Text);
-                case T.Ident:
-                    switch (t.Text)
-                    {
-                        case "true" or "false" or "null" or "undefined": _p++; return new Lit(t.Line, t.Text);
-                        case "function":
-                            _p++;
-                            return Function(Cur.Kind == T.Ident ? Ident() : "", t.Line) with { Name = "" };
-                    }
-                    _p++;
-                    return new Id(t.Line, t.Text);
-            }
-            if (Take("("))
-            {
-                var e = Expression();
-                Expect(")");
-                return e;
-            }
-            if (Take("["))
-            {
-                var items = new List<Node>();
-                while (!Take("]"))
-                {
-                    items.Add(Assignment());
-                    if (!Is("]")) Expect(",");
-                }
-                return new ArrayLit(t.Line, items);
-            }
-            if (Take("{"))
-            {
-                var props = new List<(string, Node)>();
-                while (!Take("}"))
-                {
-                    var k = Next();
-                    if (k.Kind is not (T.Ident or T.String or T.Number)) throw new CompileException(k.Line, "expected a property name");
-                    Expect(":");
-                    props.Add((k.Text, Assignment()));
-                    if (!Is("}")) Expect(",");
-                }
-                return new ObjectLit(t.Line, props);
-            }
-            throw Error($"unexpected '{t.Text}'");
-        }
-    }
+        Id or Str or Num or Lit => true,
+        Member m => Pure(m.Obj) && Pure(m.Key),
+        Binary b => Pure(b.A) && Pure(b.B),
+        Unary { Op: not "delete" } u => Pure(u.Arg),
+        _ => false,
+    };
 
     // ---- Code generation -------------------------------------------------------------------------------------
 
-    private sealed class Codegen
+    private sealed class Codegen(As2Source? original)
     {
+        private int _raw;
+
+        /// <summary>Where the function being written keeps its names; null on a timeline.</summary>
+        private Dictionary<string, int>? _registers;
+
+        /// <summary>The register an identifier lives in, or -1. A timeline has its own four, written _r0.._r3.</summary>
+        private int RegisterOf(string name)
+        {
+            if (_registers != null) return _registers.GetValueOrDefault(name, -1);
+            return name.Length == 3 && name.StartsWith("_r") && name[2] is >= '0' and <= '3' ? name[2] - '0' : -1;
+        }
+
         private readonly StringBuilder _sb = new();
         private int _labels;
         private readonly Stack<(string Break, string Continue, bool ForIn)> _loops = new();
@@ -520,8 +92,31 @@ public static class As2Compiler
         public string Text => _sb.ToString();
 
         private string Label() => $"L{++_labels}";
-        private void Op(string s) => _sb.Append(' ', _indent * 2).Append(s).Append('\n');
-        private void Mark(string label) => _sb.Append(label).Append(":\n");
+        private void Op(string s)
+        {
+            // Values pushed one after the other share an action.
+            bool push = s.StartsWith("Push ");
+            if (push && _pushEnd == _sb.Length && _sb.Length - _pushStart < 4000)
+            {
+                _sb.Length--;
+                _sb.Append(", ").Append(s, 5, s.Length - 5).Append('\n');
+            }
+            else
+            {
+                if (push) _pushStart = _sb.Length;
+                _sb.Append(' ', _indent * 2).Append(s).Append('\n');
+            }
+            _pushEnd = push ? _sb.Length : -1;
+        }
+
+        private int _pushStart, _pushEnd = -1;
+
+        private void Mark(string label)
+        {
+            _sb.Append(label).Append(":\n");
+            _pushEnd = -1;
+        }
+
         private CompileException Error(string m) => new(_line, m);
 
         private static string Number(double v, bool isInt) =>
@@ -540,8 +135,15 @@ public static class As2Compiler
                 case VarDecl v:
                     foreach (var (name, init) in v.Vars)
                     {
+                        if (RegisterOf(name) is var reg and >= 0)
+                        {
+                            if (init != null) Value(init); else Op("Push undefined");
+                            Op($"StoreRegister {reg}");
+                            Op("Pop");
+                            continue;
+                        }
                         PushStr(name);
-                        if (init != null) { Expr(init); Op("DefineLocal"); }
+                        if (init != null) { Value(init); Op("DefineLocal"); }
                         else Op("DefineLocal2");
                     }
                     break;
@@ -554,7 +156,7 @@ public static class As2Compiler
                 case If i:
                 {
                     string els = Label(), end = Label();
-                    Expr(i.Test);
+                    Value(i.Test);
                     Op("Not");
                     Op($"If {els}");
                     Statement(i.Then);
@@ -620,9 +222,18 @@ public static class As2Compiler
                     Op("Push null");
                     Op("Equals2");
                     Op($"If {end}");
-                    PushStr(f.Name);
-                    Op("Push r0");
-                    Op(f.Declare ? "DefineLocal" : "SetVariable");
+                    if (RegisterOf(f.Name) is var reg and >= 0)
+                    {
+                        Op("Push r0");
+                        Op($"StoreRegister {reg}");
+                        Op("Pop");
+                    }
+                    else
+                    {
+                        PushStr(f.Name);
+                        Op("Push r0");
+                        Op(f.Declare ? "DefineLocal" : "SetVariable");
+                    }
                     Statement(f.Body);
                     Op($"Jump {top}");
                     // break: drain what the enumeration left on the stack, down to its null.
@@ -639,10 +250,21 @@ public static class As2Compiler
                     if (r.Value != null) Expr(r.Value); else Op("Push undefined");
                     Op("Return");
                     break;
+                case With w:
+                    Value(w.Obj);
+                    Op("With {");
+                    _indent++;
+                    Statement(w.Body);
+                    _indent--;
+                    Op("}");
+                    break;
+                case Switch s: SwitchOn(s); break;
+                case Class c: ClassWrapper(c); break;
                 case Jump j:
                 {
                     if (_loops.Count == 0) throw Error(j.IsBreak ? "break outside a loop" : "continue outside a loop");
                     var loop = _loops.Peek();
+                    if (!j.IsBreak && loop.Continue.Length == 0) throw Error("continue outside a loop");
                     Op($"Jump {(j.IsBreak ? loop.Break : loop.Continue)}");
                     break;
                 }
@@ -651,14 +273,164 @@ public static class As2Compiler
             }
         }
 
+        private void SwitchOn(Switch s)
+        {
+            string end = Label();
+            var labels = s.Cases.Select(_ => Label()).ToList();
+            Value(s.Value);
+            Op("StoreRegister 0");
+            bool first = true;
+            for (int i = 0; i < s.Cases.Count; i++)
+            {
+                if (s.Cases[i].Test is not { } test) continue;
+                if (!first) Op("Push r0");
+                first = false;
+                Value(test);
+                Op("StrictEquals");
+                Op($"If {labels[i]}");
+            }
+            if (first) Op("Pop");
+            int fallback = s.Cases.FindIndex(c => c.Test == null);
+            Op($"Jump {(fallback < 0 ? end : labels[fallback])}");
+            _loops.Push((end, _loops.Count > 0 ? _loops.Peek().Continue : "", false));
+            for (int i = 0; i < s.Cases.Count; i++)
+            {
+                Mark(labels[i]);
+                foreach (var n in s.Cases[i].Body) Statement(n);
+            }
+            Mark(end);
+            _loops.Pop();
+        }
+
+        /// <summary>class X extends Y: the code Flash writes for it. Registers 1 and 2 hold the constructor and its
+        /// prototype.</summary>
+        private void ClassWrapper(Class c)
+        {
+            if (_registers != null) throw Error("a class belongs at the top of a script");
+            int l = c.Line;
+            Node Dotted(string path) => path.Split('.').Aggregate((Node?)null, (o, part) => o == null ? new Id(l, part) : new Member(l, o, new Str(l, part)))!;
+            Node global = Dotted("_global." + c.Name);
+            Node made = c.Name.Contains('.') ? Dotted(c.Name) : global;
+            Node r1 = new Id(l, "_r1"), r2 = new Id(l, "_r2");
+            string[] parts = c.Name.Split('.');
+            for (int k = 1; k < parts.Length; k++)
+            {
+                var package = Dotted("_global." + string.Join('.', parts[..k]));
+                Statement(new If(l, new Unary(l, "!", package), new ExprStmt(l, new Assign(l, "=", package, new New(l, new Id(l, "Object"), []))), null));
+            }
+            var body = new List<Node> { new ExprStmt(l, new Assign(l, "=", made, new Assign(l, "=", r1, c.Constructor))) };
+            if (c.Base != null) body.Add(new ExprStmt(l, new Call(l, new Id(l, "extends"), [global, Dotted(c.Base)])));
+            body.Add(new ExprStmt(l, new Assign(l, "=", r2, new Member(l, r1, new Str(l, "prototype")))));
+            foreach (var m in c.Members)
+                if (m.Value != null) body.Add(new ExprStmt(m.Line, new Assign(m.Line, "=", new Member(m.Line, m.Static ? r1 : r2, new Str(m.Line, m.Name)), m.Value)));
+            foreach (string p in Properties(c.Members))
+            {
+                Node Accessor(string name) => c.Members.Any(m => !m.Static && m.Name == name) ? new Member(l, r2, new Str(l, name)) : new Func(l, "", [], []);
+                body.Add(new ExprStmt(l, new Call(l, new Member(l, r2, new Str(l, "addProperty")), [new Str(l, p), Accessor("__get__" + p), Accessor("__set__" + p)])));
+            }
+            body.Add(new ExprStmt(l, new Call(l, new Id(l, "ASSetPropFlags"), [new Member(l, made, new Str(l, "prototype")), new Lit(l, "null"), new Num(l, 1, true)])));
+            Statement(new If(l, new Unary(l, "!", global), new Block(l, body), null));
+        }
+
+        /// <summary>Names a function's variables: those nested functions, with or eval may look up stay named, the
+        /// rest go in registers as Flash does.</summary>
+        private sealed class Names
+        {
+            public readonly List<string> Locals = [];
+            public readonly HashSet<string> Used = [], Nested = [];
+            public bool ByName;
+
+            public void Visit(Node? n, bool nested)
+            {
+                void All(IEnumerable<Node> list) { foreach (var x in list) Visit(x, nested); }
+                switch (n)
+                {
+                    case null: return;
+                    case Id id: (nested ? Nested : Used).Add(id.Name); return;
+                    case Member m: Visit(m.Obj, nested); Visit(m.Key, nested); return;
+                    case Call c:
+                        if (c.Callee is Id { Name: "eval" or "set" }) ByName = true;
+                        Visit(c.Callee, nested); All(c.Args); return;
+                    case New c: Visit(c.Callee, nested); All(c.Args); return;
+                    case Unary u: Visit(u.Arg, nested); return;
+                    case Update u: Visit(u.Target, nested); return;
+                    case Binary b: Visit(b.A, nested); Visit(b.B, nested); return;
+                    case Assign a: Visit(a.Target, nested); Visit(a.Value, nested); return;
+                    case Cond c: Visit(c.Test, nested); Visit(c.A, nested); Visit(c.B, nested); return;
+                    case ArrayLit a: All(a.Items); return;
+                    case ObjectLit o: All(o.Props.Select(p => p.Value)); return;
+                    case Func f: foreach (var x in f.Body) Visit(x, true); return;
+                    case VarDecl v:
+                        foreach (var (name, init) in v.Vars) { Local(name, nested); Visit(init, nested); }
+                        return;
+                    case ExprStmt e: Visit(e.Expr, nested); return;
+                    case If i: Visit(i.Test, nested); Visit(i.Then, nested); Visit(i.Else, nested); return;
+                    case While w: Visit(w.Test, nested); Visit(w.Body, nested); return;
+                    case For f: Visit(f.Init, nested); Visit(f.Test, nested); Visit(f.Step, nested); Visit(f.Body, nested); return;
+                    case ForIn f:
+                        if (f.Declare) Local(f.Name, nested); else (nested ? Nested : Used).Add(f.Name);
+                        Visit(f.Obj, nested); Visit(f.Body, nested); return;
+                    case Switch s: Visit(s.Value, nested); foreach (var (t, b) in s.Cases) { Visit(t, nested); All(b); } return;
+                    case With w: ByName = true; Visit(w.Obj, nested); Visit(w.Body, nested); return;
+                    case Block b: All(b.Body); return;
+                    case Return r: Visit(r.Value, nested); return;
+                }
+            }
+
+            private void Local(string name, bool nested) { if (nested) Nested.Add(name); else if (!Locals.Contains(name)) Locals.Add(name); }
+        }
+
+        private static readonly (string Name, int Preload, int Suppress)[] Implicit =
+            [("this", 0x0100, 0x0200), ("arguments", 0x0400, 0x0800), ("super", 0x1000, 0x2000), ("_root", 0x4000, 0), ("_parent", 0x8000, 0), ("_global", 0x0001, 0)];
+
         private void Function(Func f, string name)
         {
-            Op($"DefineFunction {As2.Quote(name)} ({string.Join(", ", f.Params.Select(As2.Quote))}) {{");
+            if (original != null && original.Functions.TryGetValue(As2Printer.Print(f), out var raw))
+            {
+                string prefix = $"R{++_raw}_";
+                foreach (string line in Labels().Replace(raw, m => m.Groups[2].Success ? $"{m.Groups[1].Value}{prefix}{m.Groups[2].Value}" : $"{prefix}{m.Groups[3].Value}:").TrimEnd('\n').Split('\n'))
+                    if (line.EndsWith(':') && !line.Contains(' ')) _sb.Append(line).Append('\n'); else Op(line);
+                return;
+            }
+            var names = new Names();
+            foreach (var s in f.Body) names.Visit(s, false);
+            bool InRegister(string n) => !names.ByName && !names.Nested.Contains(n);
+            var registers = new Dictionary<string, int>();
+            int next = 1, flags = 0;
+            foreach (var (implicitName, preload, suppress) in Implicit)
+            {
+                bool shadowed = f.Params.Contains(implicitName) || names.Locals.Contains(implicitName);
+                // With and eval find these by name.
+                if (names.Used.Contains(implicitName) && !shadowed)
+                {
+                    if (names.ByName) continue;
+                    flags |= preload;
+                    registers[implicitName] = next++;
+                }
+                else flags |= suppress;
+            }
+            var ps = new List<string>();
+            for (int i = 0; i < f.Params.Count; i++)
+            {
+                string p = f.Params[i];
+                // Of two parameters with one name, the last is the one the name means.
+                int reg = InRegister(p) && !registers.ContainsKey(p) && f.Params.LastIndexOf(p) == i ? next++ : 0;
+                if (reg > 0) registers[p] = reg;
+                ps.Add($"r{reg} {As2.Quote(p)}");
+            }
+            foreach (string l in names.Locals)
+                if (InRegister(l) && !registers.ContainsKey(l) && next < 255) registers[l] = next++;
+            Op(registers.Count == 0 && f.Params.Count == 0 && names.Locals.Count == 0
+                ? $"DefineFunction {As2.Quote(name)} () {{"
+                : $"DefineFunction2 {As2.Quote(name)} regs={next} flags=0x{flags:X4} ({string.Join(", ", ps)}) {{");
             _indent++;
-            var saved = new Stack<(string, string, bool)>(_loops.Reverse());
+            var savedLoops = _loops.ToArray();
+            var savedRegisters = _registers;
             _loops.Clear();
+            _registers = registers;
             foreach (var s in f.Body) Statement(s);
-            foreach (var l in saved.Reverse()) _loops.Push(l);
+            _registers = savedRegisters;
+            foreach (var l in savedLoops.Reverse()) _loops.Push(l);
             _indent--;
             Op("}");
         }
@@ -677,10 +449,31 @@ public static class As2Compiler
                     if (!discard) Op("Push undefined");
                     return;
                 case Call c when c.Callee is Id { Name: "fscommand" } && c.Args.Count is 1 or 2:
+                    if (c.Args[0] is Str fixedCommand && (c.Args.Count == 1 || c.Args[1] is Str))
+                    {
+                        Op($"GetURL {As2.Quote("FSCommand:" + fixedCommand.Value)}, {As2.Quote(c.Args.Count == 2 ? ((Str)c.Args[1]).Value : "")}");
+                        if (!discard) Op("Push undefined");
+                        return;
+                    }
                     if (c.Args[0] is Str cmd) PushStr("FSCommand:" + cmd.Value);
                     else { PushStr("FSCommand:"); Expr(c.Args[0]); Op("Add2"); }
                     if (c.Args.Count == 2) Expr(c.Args[1]); else PushStr("");
                     Op("GetURL2 0");
+                    if (!discard) Op("Push undefined");
+                    return;
+                case Call c when c.Callee is Id callee && Timeline(callee.Name, c.Args):
+                    if (!discard) Op("Push undefined");
+                    return;
+                case Call c when c.Callee is Id { Name: "set" } && c.Args.Count == 2:
+                    Value(c.Args[0]);
+                    Value(c.Args[1]);
+                    Op("SetVariable");
+                    if (!discard) Op("Push undefined");
+                    return;
+                case Call c when c.Callee is Id { Name: "extends" } && c.Args.Count == 2:
+                    Value(c.Args[0]);
+                    Value(c.Args[1]);
+                    Op("Extends");
                     if (!discard) Op("Push undefined");
                     return;
                 case Call c when c.Callee is Id { Name: "getURL" } && c.Args.Count is 1 or 2:
@@ -694,6 +487,30 @@ public static class As2Compiler
             if (discard) Op("Pop");
         }
 
+        /// <summary>Flash's timeline functions, which are actions of their own.</summary>
+        private bool Timeline(string name, List<Node> args)
+        {
+            switch (name, args.Count)
+            {
+                case ("stop", 0): Op("Stop"); return true;
+                case ("play", 0): Op("Play"); return true;
+                case ("nextFrame", 0): Op("NextFrame"); return true;
+                case ("prevFrame", 0): Op("PrevFrame"); return true;
+                case ("gotoAndStop" or "gotoAndPlay", 1):
+                    if (args[0] is Num frame) Op($"GotoFrame {(int)frame.Value - 1}");
+                    else if (args[0] is Str label) Op($"GoToLabel {As2.Quote(label.Value)}");
+                    else
+                    {
+                        Value(args[0]);
+                        Op($"GotoFrame2 {(name == "gotoAndPlay" ? 1 : 0)}");
+                        return true;
+                    }
+                    if (name == "gotoAndPlay") Op("Play");
+                    return true;
+                default: return false;
+            }
+        }
+
         private void Value(Node n)
         {
             _line = n.Line;
@@ -702,6 +519,7 @@ public static class As2Compiler
                 case Num num: Op("Push " + Number(num.Value, num.IsInt)); break;
                 case Str s: PushStr(s.Value); break;
                 case Lit l: Op("Push " + l.Word); break;
+                case Id id when RegisterOf(id.Name) is var reg and >= 0: Op($"Push r{reg}"); break;
                 case Id id: PushStr(id.Name); Op("GetVariable"); break;
                 case Member m: Value(m.Obj); Key(m.Key); Op("GetMember"); break;
                 case Call c when c.Callee is Id bid && Builtins.TryGetValue((bid.Name, c.Args.Count), out var action):
@@ -713,6 +531,7 @@ public static class As2Compiler
                     Op("Push " + c.Args.Count);
                     switch (c.Callee)
                     {
+                        case Id id when RegisterOf(id.Name) >= 0: Value(id); Op("Push undefined"); Op("CallMethod"); break;
                         case Id id: PushStr(id.Name); Op("CallFunction"); break;
                         case Member m: Value(m.Obj); Key(m.Key); Op("CallMethod"); break;
                         default: Value(c.Callee); Op("Push undefined"); Op("CallMethod"); break;
@@ -723,6 +542,7 @@ public static class As2Compiler
                     Op("Push " + nw.Args.Count);
                     switch (nw.Callee)
                     {
+                        case Id id when RegisterOf(id.Name) >= 0: Value(id); Op("Push undefined"); Op("NewMethod"); break;
                         case Id id: PushStr(id.Name); Op("NewObject"); break;
                         case Member m: Value(m.Obj); Key(m.Key); Op("NewMethod"); break;
                         default: throw Error("can't construct that");
@@ -745,12 +565,11 @@ public static class As2Compiler
                 {
                     string els = Label(), end = Label();
                     Value(c.Test);
-                    Op("Not");
                     Op($"If {els}");
-                    Value(c.A);
+                    Value(c.B);
                     Op($"Jump {end}");
                     Mark(els);
-                    Value(c.B);
+                    Value(c.A);
                     Mark(end);
                     break;
                 }
@@ -765,7 +584,7 @@ public static class As2Compiler
                         case "void": Value(u.Arg); Op("Pop"); Op("Push undefined"); break;
                         case "delete":
                             if (u.Arg is Member m) { Value(m.Obj); Key(m.Key); Op("Delete"); }
-                            else if (u.Arg is Id id) { PushStr(id.Name); Op("Delete2"); }
+                            else if (u.Arg is Id id && RegisterOf(id.Name) < 0) { PushStr(id.Name); Op("Delete2"); }
                             else throw Error("can't delete that");
                             break;
                     }
@@ -786,7 +605,7 @@ public static class As2Compiler
         {
             [("getTimer", 0)] = "GetTime", [("random", 1)] = "RandomNumber", [("int", 1)] = "ToInteger",
             [("eval", 1)] = "GetVariable", [("targetPath", 1)] = "TargetPath", [("chr", 1)] = "AsciiToChar",
-            [("ord", 1)] = "CharToAscii", [("length", 1)] = "StringLength",
+            [("ord", 1)] = "CharToAscii", [("length", 1)] = "StringLength", [("Number", 1)] = "ToNumber", [("String", 1)] = "ToString",
         };
 
         private void BinaryValue(Binary b)
@@ -829,7 +648,7 @@ public static class As2Compiler
                 "==" => "Equals2", "!=" => "Equals2\nNot", "===" => "StrictEquals", "!==" => "StrictEquals\nNot",
                 "<" => "Less2", ">" => "Greater", "<=" => "Greater\nNot", ">=" => "Less2\nNot",
                 "&" => "BitAnd", "|" => "BitOr", "^" => "BitXor", "<<" => "BitLShift", ">>" => "BitRShift", ">>>" => "BitURShift",
-                "instanceof" => "InstanceOf",
+                "instanceof" => "InstanceOf", "and" => "And", "or" => "Or", "add" => "StringAdd",
                 _ => throw Error($"unsupported operator {b.Op}"),
             });
         }
@@ -839,13 +658,6 @@ public static class As2Compiler
             if (key is Str s) PushStr(s.Value);
             else Value(key);
         }
-
-        private static bool Pure(Node n) => n switch
-        {
-            Id or Str or Num or Lit => true,
-            Member m => Pure(m.Obj) && Pure(m.Key),
-            _ => false,
-        };
 
         private static string? OpFor(string assignOp) => assignOp switch
         {
@@ -858,6 +670,11 @@ public static class As2Compiler
             string? op = OpFor(a.Op);
             switch (a.Target)
             {
+                case Id id when RegisterOf(id.Name) is var reg and >= 0:
+                    if (op != null) { Value(id); Value(a.Value); Op(op); } else Value(a.Value);
+                    Op($"StoreRegister {reg}");
+                    if (discard) Op("Pop");
+                    return;
                 case Id id:
                     PushStr(id.Name);
                     if (op != null) { Value(id); Value(a.Value); Op(op); } else Value(a.Value);
@@ -865,7 +682,7 @@ public static class As2Compiler
                     Op("SetVariable");
                     break;
                 case Member m:
-                    if (op != null && !Pure(m)) throw Error("compound assignment needs a plain target (a.b or a[\"b\"])");
+                    if (op != null && !Pure(m)) throw Error("a compound assignment's target can't call anything");
                     Value(m.Obj);
                     Key(m.Key);
                     if (op != null) { Value(m); Value(a.Value); Op(op); } else Value(a.Value);
@@ -878,11 +695,17 @@ public static class As2Compiler
 
         private void UpdateTarget(Update u, bool discard)
         {
-            if (u.Target is Member m && !Pure(m)) throw Error("++/-- needs a plain target");
+            if (u.Target is Member m && !Pure(m)) throw Error("the target of ++ or -- can't call anything");
             string step = u.Op == "++" ? "Increment" : "Decrement";
             if (!discard && !u.Prefix) Value(u.Target);
             switch (u.Target)
             {
+                case Id id when RegisterOf(id.Name) is var reg and >= 0:
+                    Value(id);
+                    Op(step);
+                    Op($"StoreRegister {reg}");
+                    if (discard || !u.Prefix) Op("Pop");
+                    return;
                 case Id id:
                     PushStr(id.Name);
                     Value(id);
