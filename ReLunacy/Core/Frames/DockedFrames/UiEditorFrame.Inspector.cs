@@ -91,6 +91,28 @@ public sealed partial class UiEditorFrame
 
     // ---- Preview's objects --------------------------------------------------------------------------------------------------
 
+    private (DisplayNode Node, bool Alike, As2Placement.Place? Place)? _place;
+
+    /// <summary>The script line that put an object where it is, and whether its neighbours follow.</summary>
+    private void DrawPlace(DisplayNode node)
+    {
+        if (_place is not { } known || !ReferenceEquals(known.Node, node) || known.Alike != _alike)
+        {
+            if (Restarting) { ImGui.TextDisabled(LM.Get("GUI_UiEditor_PlacedByScript")); return; }
+            _place = known = (node, _alike, As2Placement.Find(_player!, node, !_alike));
+        }
+        ImGui.TextDisabled(LM.Get("GUI_UiEditor_PlacedByScript"));
+        Tip("GUI_UiEditor_PlacedByScriptTip");
+        if (known.Place is not { } place || _scripts.Find(x => ReferenceEquals(x.Tag, place.Script)) is not { } script) return;
+        if (ImGui.SmallButton(ImGuiPlus.Label(Icons.Code, LM.Get("GUI_UiEditor_PlaceLine", script.Title, place.Line)))) { _pcode = false; OpenScript(script, place.Line); }
+        if (place.Others == 0) return;
+        ImGui.BeginDisabled(!place.CanSingle);
+        bool alike = _alike || !place.CanSingle;
+        if (ImGui.Checkbox(LM.Get("GUI_UiEditor_Alike", place.Others), ref alike)) _alike = alike;
+        ImGui.EndDisabled();
+        Tip("GUI_UiEditor_AlikeTip");
+    }
+
     private void DrawLive(DisplayNode node)
     {
         ImGui.SeparatorText(node.Name.Length > 0 ? node.Name : node is CharacterNode c ? c.Library.Describe(c.CharacterId) : "_root");
@@ -98,17 +120,18 @@ public sealed partial class UiEditorFrame
         if (node.Parent != null)
         {
             // Whether an edit here stays.
-            if (node.Source != null) ImGui.TextDisabled(LM.Get("GUI_UiEditor_PlacedByMovie"));
-            else ImGui.TextColored(new Vector4(1, 0.8f, 0.35f, 1), LM.Get("GUI_UiEditor_PlacedByScript"));
-            Tip(node.Source != null ? "GUI_UiEditor_PlacedByMovieTip" : "GUI_UiEditor_PlacedByScriptTip");
-            ImGui.BeginDisabled(!ReferenceEquals(_player?.Library, _library));
+            bool scripted = As2Placement.IsScripted(node);
+            if (!scripted) { ImGui.TextDisabled(LM.Get("GUI_UiEditor_PlacedByMovie")); Tip("GUI_UiEditor_PlacedByMovieTip"); }
+            else DrawPlace(node);
+            ImGui.BeginDisabled(Restarting);
             if (EditMatrix(node.Matrix) is { } m) { BeforeTool(LM.Get("GUI_UiEditor_UndoValue")); Apply(m); }
             float alpha = node.Color.MulA / 2.56f;
             if (ImGui.SliderFloat(LM.Get("GUI_UiEditor_Alpha"), ref alpha, 0, 100, "%.0f%%"))
             {
                 BeforeTool(LM.Get("GUI_UiEditor_UndoValue"));
+                if (scripted) _moving ??= (node, node.Matrix, node.Color.MulA);
                 node.Color = node.Color with { MulA = (int)(alpha * 2.56f) };
-                if (node.Source is { } tag)
+                if (!scripted && node.Source is { } tag)
                 {
                     var p = SwfPlace.Parse(tag);
                     p.ColorTransform = node.Color;

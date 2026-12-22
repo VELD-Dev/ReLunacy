@@ -316,6 +316,9 @@ public sealed partial class As2Vm
         {
             var field = new TextField(this, c, new SwfRect(0, (int)(Number(Arg(a, 4)) is var w && double.IsNaN(w) ? 0 : w * 20), 0, (int)(Number(Arg(a, 5)) is var h && double.IsNaN(h) ? 0 : h * 20))) { Name = String(Arg(a, 0)) };
             field.SetPosition(Number(Arg(a, 2)) is var x && double.IsNaN(x) ? 0 : x, Number(Arg(a, 3)) is var y && double.IsNaN(y) ? 0 : y);
+            field.Made = Running();
+            field.Note("_x");
+            field.Note("_y");
             c.Put(field, Int(Arg(a, 1)));
             return field;
         });

@@ -146,12 +146,24 @@ public sealed class AsNative(As2Vm vm, Func<object?, object?[], object?> body, F
     public override AsObject? Construct(As2Vm vm, object?[] args) => construct != null ? construct(args) : base.Construct(vm, args);
 }
 
+/// <summary>An action in a script: the tag, its code then, and where in it.</summary>
+internal readonly record struct ScriptSite(SwfTag? Script, byte[]? Body, int Offset);
+
+/// <summary>What scripts were running, the innermost first, when an object was made or a value of it set.</summary>
+internal sealed record ScriptWrite(int Order, ScriptSite[] Stack)
+{
+    /// <summary>The game's tween sets it: the innermost line only asks for one.</summary>
+    public bool Tween;
+}
+
 /// <summary>A function written in the movie, with the scopes it was made in.</summary>
 public sealed class AsScript : AsFunction
 {
     internal readonly As2Vm.Function Code;
     internal readonly List<AsObject> Scope;
     internal readonly AsObject Home;
+    internal SwfTag? Script;
+    internal byte[]? Body;
 
     internal AsScript(As2Vm vm, As2Vm.Function code, List<AsObject> scope, AsObject home) : base(vm)
     {
@@ -375,7 +387,7 @@ public sealed partial class As2Vm
     internal struct Action
     {
         public byte Op;
-        public int Target, Number;
+        public int Target, Number, Offset;
         public object?[]? Values;
         public string? A, B;
         public Function? Function;
@@ -403,7 +415,7 @@ public sealed partial class As2Vm
         while (o < end)
         {
             at[o] = list.Count;
-            var a = new Action { Op = b[o++] };
+            var a = new Action { Offset = o, Op = b[o++] };
             int len = 0;
             if (a.Op >= 0x80) { len = b[o] | b[o + 1] << 8; o += 2; }
             var r = new SwfReader(b, o, o + len);
@@ -477,16 +489,34 @@ public sealed partial class As2Vm
         public object?[] Arguments = [];
         public bool Returned;
         public object? Result = AsUndefined.Value;
+        /// <summary>The script it runs, null for the editor's own, and the action it is at.</summary>
+        public SwfTag? Script;
+        public byte[]? Body;
+        public int At;
+    }
+
+    private readonly List<Frame> _calls = [];
+    private int _writes;
+
+    /// <summary>The script lines running now, the innermost first; null outside scripts.</summary>
+    internal ScriptWrite? Running()
+    {
+        if (_calls.Count == 0) return null;
+        var stack = new ScriptSite[Math.Min(_calls.Count, 12)];
+        for (int i = 0; i < stack.Length; i++) { var f = _calls[^(i + 1)]; stack[i] = new ScriptSite(f.Script, f.Body, f.At); }
+        return new ScriptWrite(++_writes, stack);
     }
 
     private readonly object?[] _shared = new object?[256];
 
     /// <summary>Runs a timeline's script on its clip.</summary>
-    internal void Run(Action[] code, MovieClip clip)
+    internal void Run(Action[] code, MovieClip clip, SwfTag? script = null)
     {
-        var f = new Frame { This = clip, Target = clip, Scope = [clip], Registers = _shared };
+        var f = new Frame { This = clip, Target = clip, Scope = [clip], Registers = _shared, Script = script, Body = script?.Body };
+        _calls.Add(f);
         try { Execute(code, f); }
         catch (ScriptException e) { Trace($"[{clip.Path}] {e.Message}"); }
+        finally { _calls.RemoveAt(_calls.Count - 1); }
     }
 
     /// <summary>Calls a script function from outside (timers, events, the game), reporting instead of throwing.</summary>
@@ -516,6 +546,7 @@ public sealed partial class As2Vm
             {
                 This = self, Locals = locals, Arguments = args, Target = s.Home as MovieClip ?? target,
                 Scope = [.. s.Scope, locals], Registers = code.Two ? new object?[Math.Max(4, code.Registers + 1)] : new object?[4],
+                Script = s.Script, Body = s.Body,
             };
             Array.Fill(f.Registers, AsUndefined.Value);
             AsObject? above = holder ?? (self as AsObject)?.Proto;
@@ -543,7 +574,9 @@ public sealed partial class As2Vm
                 if (code.ParamRegisters[i] > 0) f.Registers[code.ParamRegisters[i]] = v;
                 else locals.Define(code.Params[i], v);
             }
-            Execute(code.Body, f);
+            _calls.Add(f);
+            try { Execute(code.Body, f); }
+            finally { _calls.RemoveAt(_calls.Count - 1); }
             return f.Result;
         }
         finally { _depth--; }
@@ -607,6 +640,7 @@ public sealed partial class As2Vm
         {
             if (--Budget < 0) throw new ScriptException("The script ran too long and was stopped.");
             ref var a = ref code[pc];
+            f.At = a.Offset;
             switch (a.Op)
             {
                 case 0x96:
@@ -666,7 +700,7 @@ public sealed partial class As2Vm
                 }
                 case 0x9B or 0x8E:
                 {
-                    var made = new AsScript(this, a.Function!, [.. f.Scope], f.Target);
+                    var made = new AsScript(this, a.Function!, [.. f.Scope], f.Target) { Script = f.Script, Body = f.Body };
                     if (a.Function!.Name.Length > 0) DefineLocal(f, a.Function.Name, made); else Push(made);
                     break;
                 }

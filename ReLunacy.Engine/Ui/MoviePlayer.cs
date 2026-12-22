@@ -34,6 +34,19 @@ public abstract class DisplayNode : AsObject
     internal bool Taken;
     /// <summary>It masks the depths up to this one.</summary>
     internal int? ClipUntil;
+    /// <summary>The script lines that set a value of it, the last one last, and the one that made it.</summary>
+    internal readonly Dictionary<string, List<ScriptWrite>> Writes = [];
+    internal ScriptWrite? Made;
+
+    internal void Note(string property)
+    {
+        if (Vm.Running() is not { } write) return;
+        if (!Writes.TryGetValue(property, out var list)) Writes[property] = list = [];
+        list.RemoveAll(w => w.Stack.AsSpan().SequenceEqual(write.Stack));
+        list.Add(write);
+        if (list.Count > 8) list.RemoveAt(0);
+    }
+
     private double _x, _y, _scaleX = 100, _scaleY = 100, _rotation, _skew;
 
     protected DisplayNode(As2Vm vm, AsObject proto, MovieClip? parent) : base(proto)
@@ -101,7 +114,7 @@ public abstract class DisplayNode : AsObject
             case "_xscale": if (ok) _scaleX = n; break;
             case "_yscale": if (ok) _scaleY = n; break;
             case "_rotation": if (ok) _rotation = Math.IEEERemainder(n, 360); break;
-            case "_alpha": if (ok) Color = Color with { MulA = (int)Math.Round(Math.Clamp(n, -1000, 1000) * 2.56) }; return true;
+            case "_alpha": if (ok) Color = Color with { MulA = (int)Math.Round(Math.Clamp(n, -1000, 1000) * 2.56) }; Note(name); return true;
             case "_visible": Visible = As2Vm.Bool(value); return true;
             case "_name": Name = vm.String(value); return true;
             case "_width" when ok: SetSize(n, true); break;
@@ -110,6 +123,7 @@ public abstract class DisplayNode : AsObject
             default: return false;
         }
         Taken = true;
+        if (ok) Note(name);
         return true;
     }
 
@@ -480,7 +494,7 @@ public sealed class MovieClip : DisplayNode
 
     public MovieClip CreateEmpty(string name, int depth)
     {
-        var c = new MovieClip(Vm, this, Library, -1) { Name = name };
+        var c = new MovieClip(Vm, this, Library, -1) { Name = name, Made = Vm.Running() };
         Put(c, depth);
         c.Enter();
         return c;
@@ -514,6 +528,7 @@ public sealed class MovieClip : DisplayNode
         else if (id < 0 || tag?.Kind == SwfTagCode.DefineSprite) node = new MovieClip(Vm, this, library, id);
         else node = new CharacterNode(Vm, this, library, id);
         node.Name = name;
+        if (before == null) node.Made = Vm.Running();
         before?.Invoke(node);
         Put(node, depth);
         if (node is not MovieClip clip) return node;
@@ -818,7 +833,7 @@ public sealed class MoviePlayer
     {
         var context = ReferenceEquals(library, Library) ? Root : new MovieClip(Vm, null, library, -1);
         foreach (var t in library.Movie.Tags)
-            if (t.Kind == SwfTagCode.DoInitAction) Vm.Run(Code(t), context);
+            if (t.Kind == SwfTagCode.DoInitAction) Vm.Run(Code(t), context, t);
     }
 
     private As2Vm.Action[] Code(SwfTag t)
@@ -891,7 +906,7 @@ public sealed class MoviePlayer
     private void RunQueue()
     {
         int guard = 10000;
-        while (_queue.TryDequeue(out var next) && guard-- > 0) if (!next.Clip.Removed) Vm.Run(Code(next.Tag), next.Clip);
+        while (_queue.TryDequeue(out var next) && guard-- > 0) if (!next.Clip.Removed) Vm.Run(Code(next.Tag), next.Clip, next.Tag);
         foreach (var field in Fields(Root)) field.Follow();
     }
 
@@ -1057,6 +1072,11 @@ public sealed class MoviePlayer
                 _tweens.RemoveAll(x => ReferenceEquals(x.Object, t.Object) && x.Property == t.Property);
                 _tweens.Add(t);
                 t.Object?.Set(Vm, t.Property, t.From);
+                // One to no number, of a value not set yet, never moves anything.
+                if (t.Object is DisplayNode moved && double.IsFinite(t.From) && moved.Writes.TryGetValue(t.Property, out var writes) && writes.Count > 0)
+                {
+                    if (double.IsFinite(t.To)) writes[^1].Tween = true; else writes.RemoveAt(writes.Count - 1);
+                }
                 (Vm.Resolve("FSTween") as AsObject)?.Set(Vm, "static_tweenHandle", (double)t.Id);
                 return;
             }
@@ -1138,6 +1158,9 @@ public sealed class MoviePlayer
     /// <summary>A clip on the stage made from a symbol, one that shows if any does.</summary>
     public MovieClip? Instance(int symbol) => symbol == 0 ? Root
         : Clips(Root).Where(c => !c.Removed && c.CharacterId == symbol && ReferenceEquals(c.Library, Library)).OrderByDescending(Shown).FirstOrDefault();
+
+    /// <summary>Everything on the stage.</summary>
+    internal IEnumerable<DisplayNode> Nodes() => Clips(Root).SelectMany(c => c.Children.Values);
 
     private static bool Shown(DisplayNode node)
     {

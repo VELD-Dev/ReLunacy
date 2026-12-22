@@ -22,13 +22,14 @@ public static class As2Decompiler
     /// <param name="start">Where the code begins: 2 for a DoInitAction body (past its sprite id), else 0.</param>
     public static As2Source Decompile(byte[] body, int start = 0)
     {
-        var pool = new List<string>();
         var result = new As2Source();
-        var code = Read(body, start, body.Length, pool);
-        var statements = new Context(result, null).Run(code);
-        result.Text = As2Printer.Print(Classes(statements));
+        result.Text = As2Printer.Print(Tree(body, start, result));
         return result;
     }
+
+    /// <summary>The syntax tree. Assignments and calls carry the offset of their action as their line.</summary>
+    internal static List<Node> Tree(byte[] body, int start, As2Source result) =>
+        Classes(new Context(result, null).Run(Read(body, start, body.Length, [])));
 
     // ---- Instructions ------------------------------------------------------------------------------------------
 
@@ -236,12 +237,12 @@ public static class As2Decompiler
             to.Add(statement);
         }
 
-        private Node AssignTo(Node target, Node value)
+        private Node AssignTo(Node target, Node value, int at = 0)
         {
-            if (value is Unary { Op: "inc" or "dec" } step && Pure(target) && Same(step.Arg, target)) return new Update(0, step.Op == "inc" ? "++" : "--", true, target);
+            if (value is Unary { Op: "inc" or "dec" } step && Pure(target) && Same(step.Arg, target)) return new Update(at, step.Op == "inc" ? "++" : "--", true, target);
             if (value is Binary { Op: "+" or "-" or "*" or "/" or "%" or "&" or "|" or "^" or "<<" or ">>" or ">>>" } b && Pure(target) && Same(b.A, target))
-                return new Assign(0, b.Op + "=", target, Plain(b.B));
-            return new Assign(0, "=", target, Plain(value));
+                return new Assign(at, b.Op + "=", target, Plain(b.B));
+            return new Assign(at, "=", target, Plain(value));
         }
 
         /// <summary>Increment/Decrement away from an update: x + 1 as Flash's own ++ value.</summary>
@@ -522,7 +523,7 @@ public static class As2Decompiler
                     // a = b = value: the value waits in register 0 and is pushed back.
                     if (v is Unary { Op: "kept" } kept)
                     {
-                        if (i + 1 < end && _code[i + 1] is { Op: 0x96, Reg: 0 }) { stack.Add(AssignTo(target, kept.Arg)); return i + 2; }
+                        if (i + 1 < end && _code[i + 1] is { Op: 0x96, Reg: 0 }) { stack.Add(AssignTo(target, kept.Arg, ins.Offset)); return i + 2; }
                         v = kept.Arg;
                     }
                     if (ins.Op == 0x3C)
@@ -531,7 +532,7 @@ public static class As2Decompiler
                         Emit(stack, o, new VarDecl(0, [(id.Name, Plain(v))]));
                     }
                     else if (target is Call) Do(new Call(0, new Id(0, "set"), [k, Plain(v)]));
-                    else Do(AssignTo(target, v));
+                    else Do(AssignTo(target, v, ins.Offset));
                     return i + 1;
                 }
                 case 0x41:
@@ -604,17 +605,17 @@ public static class As2Decompiler
                     Emit(stack, o, new Return(0, v is Lit { Word: "undefined" } ? null : v));
                     return i + 1;
                 }
-                case 0x3D: { var f = Variable(Value()); stack.Add(new Call(0, f, PopArgs(stack).ConvertAll(Plain))); return i + 1; }
+                case 0x3D: { var f = Variable(Value()); stack.Add(new Call(ins.Offset, f, PopArgs(stack).ConvertAll(Plain))); return i + 1; }
                 case 0x52 or 0x53:
                 {
                     var name = Value();
                     var obj = Value();
                     var args = PopArgs(stack).ConvertAll(Plain);
                     Node callee = name is Lit { Word: "undefined" } or Str { Value: "" } ? obj : new Member(0, obj, name);
-                    stack.Add(ins.Op == 0x52 ? new Call(0, callee, args) : new New(0, callee, args));
+                    stack.Add(ins.Op == 0x52 ? new Call(ins.Offset, callee, args) : new New(ins.Offset, callee, args));
                     return i + 1;
                 }
-                case 0x40: { var f = Variable(Value()); stack.Add(new New(0, f, PopArgs(stack).ConvertAll(Plain))); return i + 1; }
+                case 0x40: { var f = Variable(Value()); stack.Add(new New(ins.Offset, f, PopArgs(stack).ConvertAll(Plain))); return i + 1; }
                 case 0x42: stack.Add(new ArrayLit(0, PopArgs(stack).ConvertAll(Plain))); return i + 1;
                 case 0x43:
                 {

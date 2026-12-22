@@ -145,6 +145,66 @@ internal static class As2Syntax
     internal sealed record Class(int Line, string Name, string? Base, Func Constructor, List<ClassMember> Members) : Node(Line);
     internal sealed record ClassMember(int Line, bool Static, string Name, Node? Value);
 
+    /// <summary>Rebuilds a tree from the leaves up. The change sees each node as it was and as its children made it.</summary>
+    internal sealed class Rewriter(Func<Node, Node, Node> change)
+    {
+        /// <summary>The functions around the node being changed, the innermost last.</summary>
+        public readonly List<Func> Functions = [];
+        /// <summary>Added by the change: edits what follows the statement being rebuilt, given the list and where that starts.</summary>
+        public readonly List<Action<List<Node>, int>> After = [];
+
+        public List<Node> List(List<Node> list)
+        {
+            var o = new List<Node>();
+            var rest = list.ToList();
+            for (int i = 0; i < rest.Count; i++)
+            {
+                o.Add(Visit(rest[i]));
+                foreach (var after in After) after(rest, i + 1);
+                After.Clear();
+            }
+            return o;
+        }
+
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(n))]
+        private Node? Maybe(Node? n) => n == null ? null : Visit(n);
+        private List<Node> Each(List<Node> list) => list.ConvertAll(Visit);
+
+        private Func Function(Func f)
+        {
+            Functions.Add(f);
+            try { return f with { Body = List(f.Body) }; }
+            finally { Functions.RemoveAt(Functions.Count - 1); }
+        }
+
+        public Node Visit(Node n) => change(n, n switch
+        {
+            Member m => m with { Obj = Visit(m.Obj), Key = Visit(m.Key) },
+            Call c => c with { Callee = Visit(c.Callee), Args = Each(c.Args) },
+            New c => c with { Callee = Visit(c.Callee), Args = Each(c.Args) },
+            Unary u => u with { Arg = Visit(u.Arg) },
+            Update u => u with { Target = Visit(u.Target) },
+            Binary b => b with { A = Visit(b.A), B = Visit(b.B) },
+            Assign a => a with { Target = Visit(a.Target), Value = Visit(a.Value) },
+            Cond c => c with { Test = Visit(c.Test), A = Visit(c.A), B = Visit(c.B) },
+            ArrayLit a => a with { Items = Each(a.Items) },
+            ObjectLit o => o with { Props = o.Props.ConvertAll(p => (p.Key, Visit(p.Value))) },
+            Func f => Function(f),
+            VarDecl v => v with { Vars = v.Vars.ConvertAll(x => (x.Name, Maybe(x.Init))) },
+            ExprStmt e => e with { Expr = Visit(e.Expr) },
+            If i => i with { Test = Visit(i.Test), Then = Visit(i.Then), Else = Maybe(i.Else) },
+            While w => w with { Test = Visit(w.Test), Body = Visit(w.Body) },
+            For f => f with { Init = Maybe(f.Init), Test = Maybe(f.Test), Step = Maybe(f.Step), Body = Visit(f.Body) },
+            ForIn f => f with { Obj = Visit(f.Obj), Body = Visit(f.Body) },
+            Switch s => s with { Value = Visit(s.Value), Cases = s.Cases.ConvertAll(c => (Maybe(c.Test), List(c.Body))) },
+            With w => w with { Obj = Visit(w.Obj), Body = Visit(w.Body) },
+            Block b => b with { Body = List(b.Body) },
+            Return r => r with { Value = Maybe(r.Value) },
+            Class c => c with { Constructor = Function(c.Constructor), Members = c.Members.ConvertAll(m => m with { Value = Maybe(m.Value) }) },
+            _ => n,
+        });
+    }
+
     // ---- Parser --------------------------------------------------------------------------------------------
 
     internal sealed class Parser(List<Token> tokens)

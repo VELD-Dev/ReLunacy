@@ -18,6 +18,17 @@ internal sealed class As2Printer
         return p._sb.ToString();
     }
 
+    private Node? _mark;
+    private int _marked;
+
+    /// <summary>The line a node of the tree is printed on, from 1; 0 when it isn't in it.</summary>
+    public static int LineOf(IEnumerable<Node> statements, Node node)
+    {
+        var p = new As2Printer { _mark = node };
+        p.Statements(statements);
+        return p._marked;
+    }
+
     public static string Print(Node node)
     {
         var p = new As2Printer();
@@ -219,6 +230,7 @@ internal sealed class As2Printer
 
     private void Expr(Node n, int min)
     {
+        if (_mark != null && ReferenceEquals(n, _mark)) _marked = 1 + _sb.ToString().Count(c => c == '\n');
         bool paren = Level(n) < min;
         if (paren) _sb.Append('(');
         switch (n)
