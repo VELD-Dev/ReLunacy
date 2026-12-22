@@ -118,6 +118,79 @@ public static class UiMovies
         return movie;
     }
 
+    /// <summary>
+    /// A movie showing one external image, the way retail movies reference their .tga files (GFx tag 1001, fetched
+    /// through the game's file opener relative to the movie): a mod's icon on the Mods screen. "GFX" v8 with
+    /// retail's exporter info; the image is a shape with a clipped bitmap fill, placed at depth 1, at (0, 0).
+    /// The .tga is 32-bit uncompressed, top-left origin (descriptor 0x28), like retail's key_*.tga.tga.
+    /// </summary>
+    public static SwfMovie ImageMovie(string fileName, int width, int height)
+    {
+        var movie = new SwfMovie
+        {
+            Signature = "GFX", Version = 8, Stage = new SwfRect(0, width * 20, 0, height * 20), FrameRate = 60 << 8, FrameCount = 1,
+        };
+        var info = new SwfWriter();
+        info.U16(0x020E);
+        info.U32(0);
+        info.U16(13);
+        info.U8(0);
+        info.U8(4);
+        info.Bytes("Icon"u8);
+        movie.Tags.Add(new SwfTag { Code = (int)SwfTagCode.GfxExporterInfo, Body = info.ToArray() });
+        movie.Tags.Add(new SwfTag { Code = (int)SwfTagCode.FileAttributes, Body = [0, 0, 0, 0] });
+
+        var image = new SwfWriter();
+        image.U16(1);
+        image.U16(13);
+        image.U16(width);
+        image.U16(height);
+        byte[] name = Encoding.UTF8.GetBytes(fileName);
+        image.U8(name.Length);
+        image.Bytes(name);
+        image.U8(name.Length);
+        image.Bytes(name);
+        movie.Tags.Add(new SwfTag { Code = (int)SwfTagCode.GfxDefineExternalImage, Body = image.ToArray(), LongHeader = true });
+
+        int w = width * 20, h = height * 20;
+        var shape = new SwfWriter();
+        shape.U16(2);
+        shape.Rect(new SwfRect(0, w, 0, h));
+        shape.U8(1);
+        shape.U8(0x41);
+        shape.U16(1);
+        shape.Matrix(SwfMatrix.Identity with { ScaleX = 20, ScaleY = 20 });
+        shape.U8(0);
+        shape.UB(4, 1);
+        shape.UB(4, 0);
+        // Style change: fill style 1 on the right, move to (0, 0).
+        shape.UB(1, 0);
+        shape.UB(5, 0b00101);
+        shape.UB(5, 1);
+        shape.SB(1, 0);
+        shape.SB(1, 0);
+        shape.UB(1, 1);
+        void Line(int dx, int dy)
+        {
+            int bits = Math.Max(2, SwfWriter.SignedBits(dx, dy));
+            shape.UB(1, 1);
+            shape.UB(1, 1);
+            shape.UB(4, (uint)(bits - 2));
+            if (dx != 0 && dy != 0) { shape.UB(1, 1); shape.SB(bits, dx); shape.SB(bits, dy); }
+            else { shape.UB(1, 0); shape.UB(1, dx == 0 ? 1u : 0u); shape.SB(bits, dx == 0 ? dy : dx); }
+        }
+        Line(w, 0);
+        Line(0, h);
+        Line(-w, 0);
+        Line(0, -h);
+        shape.UB(6, 0);
+        movie.Tags.Add(new SwfTag { Code = (int)SwfTagCode.DefineShape, Body = shape.ToArray() });
+        movie.Tags.Add(new SwfPlace { Depth = 1, CharacterId = 2 }.ToTag());
+        movie.Tags.Add(new SwfTag { Code = (int)SwfTagCode.ShowFrame });
+        movie.Tags.Add(new SwfTag { Code = (int)SwfTagCode.End });
+        return movie;
+    }
+
     /// <summary>A template's ActionScript (Ui/Templates/&lt;name&gt;.as) with %KEY% placeholders filled.</summary>
     public static string Template(string name, IReadOnlyDictionary<string, string>? values = null)
     {

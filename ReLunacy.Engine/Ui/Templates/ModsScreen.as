@@ -3,7 +3,8 @@
 // Chains _root.CreateOptions / _root.OptionSelected, so other mods injecting into MainMenu still work.
 //
 // Loader contract (ui version 1):
-//   fscommand("Luna.GetMods", <path of this clip>)   -> the loader Invokes <path>.luna_addMod(...) per mod, then
+//   fscommand("Luna.GetMods", <path of this clip>)   -> the loader Invokes <path>.luna_addMod(guid, name, version,
+//                                                       author, description, unsafe, iconUrl) per mod, then
 //                                                       <path>.luna_endMods()
 //   fscommand("Localize2", "luna.<guid>.<key>:<var>") -> the loader sets <var> from the mod's ui/lang/<code>.json
 //   fscommand("Luna.<guid>.<command>", "a|b")        -> the owning mod's C++ callback
@@ -26,8 +27,9 @@ fscommand("Localize2", "luna." + guid + ".mods:" + path + ".str_mods");
 fscommand("Localize2", "luna." + guid + ".none:" + path + ".str_none");
 fscommand("Localize2", "luna." + guid + ".by:" + path + ".str_by");
 
-function luna_addMod(modGuid, name, version, author, description, unsafe) {
-    mods.push([modGuid, name.toUpperCase() + "  " + version, author, description]);
+// iconUrl: a one-image movie (UiMovies.ImageMovie) the loader serves, or "" for the placeholder.
+function luna_addMod(modGuid, name, version, author, description, unsafe, iconUrl) {
+    mods.push([modGuid, name.toUpperCase() + "  " + version, author, description, iconUrl]);
 }
 
 function luna_endMods() {
@@ -84,6 +86,34 @@ function removeList() {
     _root.mainMenu.luna_modsTitle.removeMovieClip();
     _root.mainMenu.luna_modsList.removeMovieClip();
     _root.mainMenu.luna_modsInfo.removeMovieClip();
+    _root.mainMenu.luna_modsIcons.removeMovieClip();
+}
+
+var iconSize = 32;
+
+// One icon a row, left of the list: a grey square, covered by the mod's icon movie when it loads.
+function buildIcons(x, y) {
+    var icons = _root.mainMenu.createEmptyMovieClip("luna_modsIcons", listDepth + 3);
+    for (var i = 0; i < mods.length; i++) {
+        var row = icons.createEmptyMovieClip("row" + i, i);
+        row._x = x - iconSize - 12;
+        row._y = y + i * 40 + (40 - iconSize) / 2;
+        var back = row.createEmptyMovieClip("placeholder", 0);
+        back.beginFill(0x404048, 100);
+        back.moveTo(0, 0);
+        back.lineTo(iconSize, 0);
+        back.lineTo(iconSize, iconSize);
+        back.lineTo(0, iconSize);
+        back.lineTo(0, 0);
+        back.endFill();
+        var url = mods[i][4];
+        if (url != undefined && url != "") {
+            // Icon movies are 64x64 (UiMovies.ImageMovie). loadMovie replaces the clip it targets, so scale the parent.
+            var holder = row.createEmptyMovieClip("icon", 1);
+            holder._xscale = holder._yscale = iconSize / 64 * 100;
+            holder.createEmptyMovieClip("content", 0).loadMovie(url);
+        }
+    }
 }
 
 function buildList() {
@@ -98,6 +128,7 @@ function buildList() {
     menu.luna_modsList._x = x;
     menu.luna_modsList._y = 190;
     menu.luna_modsList.SetSelection(1);
+    if (mods.length > 0) { buildIcons(x, 190); }
     showInfo();
 }
 
