@@ -86,15 +86,21 @@ function removeList() {
     _root.mainMenu.luna_modsTitle.removeMovieClip();
     _root.mainMenu.luna_modsList.removeMovieClip();
     _root.mainMenu.luna_modsInfo.removeMovieClip();
-    _root.mainMenu.luna_modsIcons.removeMovieClip();
+    _root.mainMenu.luna_modsIcons._visible = false;
 }
 
 var iconSize = 32;
 
 // One icon a row, left of the list: a grey square, covered by the mod's icon movie when it loads.
+// Rows are built once, then hidden and shown: the game opens at most 100 UI files per UI rebuild, an icon takes two.
 function buildIcons(x, y) {
-    var icons = _root.mainMenu.createEmptyMovieClip("luna_modsIcons", listDepth + 3);
+    if (_root.mainMenu.luna_modsIcons == undefined) {
+        _root.mainMenu.createEmptyMovieClip("luna_modsIcons", listDepth + 3);
+    }
+    var icons = _root.mainMenu.luna_modsIcons;
+    icons._visible = true;
     for (var i = 0; i < mods.length; i++) {
+        if (icons["row" + i] != undefined) { continue; }
         var row = icons.createEmptyMovieClip("row" + i, i);
         row._x = x - iconSize - 12;
         row._y = y + i * 40 + (40 - iconSize) / 2;
@@ -197,4 +203,5 @@ Key.addListener(keys);
 this.onUnload = function() {
     Key.removeListener(keys);
     removeList();
+    _root.mainMenu.luna_modsIcons.removeMovieClip();
 };
