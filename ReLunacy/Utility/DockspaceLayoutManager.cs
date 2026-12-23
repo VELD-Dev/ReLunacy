@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using ReLunacy.Core.Frames;
 
 namespace ReLunacy.Utility;
@@ -59,6 +61,34 @@ public static class DockspaceLayoutManager
         return result;
     }
 
+    /// <summary>The C library's number format, which ImGui writes and reads the layout with. A native file dialog sets it to
+    /// the system's language, so that a layout saved after one has "0,7350" and the next start, before any dialog, reads 0:
+    /// a table's columns then had no width and dragging them stopped the program.</summary>
+    private static void UsePointDecimals()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try { SetLocale(OperatingSystem.IsMacOS() ? 4 : 1, "C"); }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { LunaLog.LogWarn($"Layout: {e.Message}"); }
+    }
+
+    [DllImport("libc", EntryPoint = "setlocale", CharSet = CharSet.Ansi)]
+    private static extern nint SetLocale(int category, string locale);
+
+    private static string SaveIni()
+    {
+        UsePointDecimals();
+        return ImGui.SaveIniSettingsToMemoryS();
+    }
+
+    private static void LoadIni(string ini)
+    {
+        UsePointDecimals();
+        // Layouts saved before that, and the zeros they were read as.
+        ini = Regex.Replace(ini, @"(Weight=\d+),(\d+)", "$1.$2");
+        ini = Regex.Replace(ini, @"[ \t]*Weight=0\.0+(?!\d)", "");
+        ImGui.LoadIniSettingsFromMemory(ini);
+    }
+
     /// <summary>Captures the live dock/window layout (via ImGui's own ini-settings blob, which
     /// covers dock node splits and every window's dock assignment) into <paramref name="name"/>,
     /// makes it the active layout, and persists settings immediately - not just held in memory -
@@ -69,7 +99,7 @@ public static class DockspaceLayoutManager
         if (Array.Exists(ReservedLayoutNames, n => n.Equals(name, StringComparison.OrdinalIgnoreCase))) return;
         settings.SavedLayouts[name] = new SavedLayout
         {
-            Ini = ImGui.SaveIniSettingsToMemoryS(),
+            Ini = SaveIni(),
             FrameDockIds = CaptureFrameDockIds(openFrames),
         };
         settings.ActiveLayoutName = name;
@@ -86,7 +116,7 @@ public static class DockspaceLayoutManager
     {
         var layout = new SavedLayout
         {
-            Ini = ImGui.SaveIniSettingsToMemoryS(),
+            Ini = SaveIni(),
             FrameDockIds = CaptureFrameDockIds(openFrames),
         };
         settings.SavedLayouts[LatestLayoutName] = layout;
@@ -134,7 +164,7 @@ public static class DockspaceLayoutManager
             ImGuiP.DockBuilderFinish(dockspaceId);
         }
 
-        ImGui.LoadIniSettingsFromMemory(layout.Ini);
+        LoadIni(layout.Ini);
         settings.ActiveLayoutName = name;
         _layoutApplied = true;
 

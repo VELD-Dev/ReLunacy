@@ -31,13 +31,10 @@ public sealed partial class UiEditorFrame
     private int _grid = 10;
 
     // ---- Picture
-    private GpuTexture? _gpu;
+    private SwfGpuRenderer? _gpu;
     private ImTextureRef _image;
     private Vector2 _imageSize;
-    private Task<byte[]>? _drawing;
-    private Vector2 _drawingSize;
     private bool _redraw = true;
-    private long _drawnAt;
     private float _zoom = 1f;
     private Vector2 _pan;
     private bool _fit = true;
@@ -66,9 +63,8 @@ public sealed partial class UiEditorFrame
 
     private void Release()
     {
-        if (_gpu == null) return;
-        LunaWindow.Instance.imGuiController.ReleaseImGuiBinding(_gpu.DeviceTexture);
-        _gpu.Dispose();
+        if (_gpu?.Output is { } output) LunaWindow.Instance.imGuiController.ReleaseImGuiBinding(output);
+        _gpu?.Dispose();
         _gpu = null;
     }
 
@@ -507,12 +503,12 @@ public sealed partial class UiEditorFrame
         // Its timelines are out of step with the movie once objects came or went.
         if (_playing && _next == null && (_preview || !_previewStale) && _player != null && _player.Advance(deltaTime)) _redraw = true;
         if (_preview || OnStage() != null) UpdateModel(_playing ? deltaTime : 0);
-        UpdateImage(Math.Max(1, (int)size.X), Math.Max(1, (int)size.Y));
+        SizeImage(Math.Max(1, (int)size.X), Math.Max(1, (int)size.Y));
 
         var dl = ImGui.GetWindowDrawList();
         dl.PushClipRect(_canvas, _canvas + size, true);
-        dl.AddRectFilled(_canvas, _canvas + size, ImGui.GetColorU32(new Vector4(0.08f, 0.08f, 0.1f, 1f)));
-        if (_gpu != null) dl.AddImage(_image, _canvas, _canvas + _imageSize, Vector2.Zero, Vector2.One);
+        dl.AddRectFilled(_canvas, _canvas + size, ImGui.GetColorU32(new Vector4(Backdrop, 1f)));
+        if (_gpu?.Output is { } output) dl.AddImage(_image, _canvas, _canvas + _imageSize, Vector2.Zero, _imageSize / new Vector2(output.Width, output.Height));
         if (!_preview && _showGrid) DrawGrid(dl, size);
         var stage = _movie!.Stage;
         if (_preview || _timeline == 0 || OnStage() != null)
@@ -527,10 +523,11 @@ public sealed partial class UiEditorFrame
         }
 
         if (_player != null && (_preview || OnStage() != null)) NameMissing(dl, _player.Root, 0);
-        // The picture trails the boxes while it plays.
         if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) _rolling = false;
-        if (!_rolling) HandleTools(dl, mouse, hovered);
+        HandleTools(dl, mouse, hovered);
         dl.PopClipRect();
+        // Last, so that the picture shows what the tools just did.
+        DrawImage();
         if (hovered && ImGui.IsKeyPressed(ImGuiKey.F) && !io.WantTextInput && !io.KeyCtrl) _fit = true;
         Keys(hovered);
     }
@@ -578,19 +575,26 @@ public sealed partial class UiEditorFrame
         for (float y = _pan.Y % step; y < size.Y; y += step) dl.AddLine(_canvas + new Vector2(0, y), _canvas + new Vector2(size.X, y), colour);
     }
 
-    /// <summary>Draws on other threads, a picture at a time; the last finished one stays up meanwhile.</summary>
-    private void UpdateImage(int w, int h)
+    private static readonly Vector3 Backdrop = new(0.08f, 0.08f, 0.1f);
+
+    private void SizeImage(int w, int h)
     {
-        if (_drawing is { IsCompleted: true } done)
-        {
-            _drawing = null;
-            if (done.IsCompletedSuccessfully) Upload(done.Result, (int)_drawingSize.X, (int)_drawingSize.Y);
-            else LunaLog.LogError($"UI Editor: {done.Exception?.GetBaseException().Message}");
-        }
         if (_imageSize != new Vector2(w, h)) _redraw = true;
-        if (!_redraw || _drawing != null || _playing && Environment.TickCount64 - _drawnAt < 30) return;
+        _imageSize = new Vector2(w, h);
+        var window = LunaWindow.Instance;
+        _gpu ??= new SwfGpuRenderer(window.GraphicsDevice);
+        if (_gpu.Fits(w, h)) return;
+        if (_gpu.Output is { } old) window.imGuiController.ReleaseImGuiBinding(old);
+        _gpu.Resize(w, h);
+        _image = window.imGuiController.GetOrCreateImGuiBinding(window.GraphicsDevice.ResourceFactory, _gpu.Output!);
+        _redraw = true;
+    }
+
+    /// <summary>Draws the picture this frame shows, when something changed.</summary>
+    private void DrawImage()
+    {
+        if (!_redraw || _gpu == null) return;
         _redraw = false;
-        _drawnAt = Environment.TickCount64;
         var scene = new SwfScene();
         if (_preview) _player?.Draw(scene, _view);
         else if (OnStage() is { } clip)
@@ -601,26 +605,11 @@ public sealed partial class UiEditorFrame
         }
         else
         {
-            var renderer = new SwfRenderer(_library!, id => _host!.Bitmap(_library!, id), _host!.Fonts);
+            var renderer = new SwfRenderer(_library!, id => _host!.Bitmap(_library!, id), _host!.Fonts, scene);
             renderer.Timeline(_timeline, _frame, _view, _hidden);
             _hits = [.. renderer.Hits];
-            scene = renderer.Scene;
         }
-        _drawingSize = new Vector2(w, h);
-        _drawing = Task.Run(() => scene.Render(w, h, Vector4.Zero));
-    }
-
-    private void Upload(byte[] pixels, int w, int h)
-    {
-        var window = LunaWindow.Instance;
-        if (_gpu == null || _gpu.Width != w || _gpu.Height != h)
-        {
-            Release();
-            _gpu = new GpuTexture(window.GraphicsDevice, (uint)w, (uint)h, pixels, mipmap: false);
-            _image = window.imGuiController.GetOrCreateImGuiBinding(window.GraphicsDevice.ResourceFactory, _gpu.DeviceTexture);
-        }
-        else _gpu.UploadMip(window.GraphicsDevice, 0, pixels, (uint)w, (uint)h);
-        _imageSize = new Vector2(w, h);
+        _gpu.Render(scene, (int)_imageSize.X, (int)_imageSize.Y, Backdrop);
     }
 
     // ---- Picking ---------------------------------------------------------------------------------------------------

@@ -32,22 +32,34 @@ public sealed record SwfHit(object Object, Vector2[] Corners)
 }
 
 /// <summary>
-/// A list of filled polygons to draw, in order: shapes, glyphs and pictures, with masks. Drawn in software, each fill
-/// even-odd with four sub-scanlines a pixel, in bands across the processor's cores.
+/// A list of filled polygons to draw, in order: shapes, glyphs and pictures, with masks. The editor draws it on the graphics
+/// card (<see cref="SwfGpuRenderer"/>); <see cref="Render"/> does in software, for tools without one.
 /// </summary>
 public sealed class SwfScene
 {
-    private enum Op { Fill, MaskBegin, MaskEnd, MaskPop }
+    internal enum Op { Fill, MaskBegin, MaskEnd, MaskPop }
 
-    private sealed class Paint
+    /// <summary>What a fill is painted with: one colour, a picture or a gradient.</summary>
+    internal sealed class Paint
     {
         public Vector4 Solid;
-        public Func<float, float, Vector4>? At;
+        public SwfBitmap? Bitmap;
+        public SwfFillStyle? Gradient;
+        public bool Repeat;
+        /// <summary>From output pixels to the picture's pixels, or to the gradient's square.</summary>
+        public Matrix3x2 Inverse;
+        public SwfColorTransform Colour = SwfColorTransform.Identity;
+
+        private Func<float, float, Vector4>? _at;
+        public Func<float, float, Vector4>? At => _at ??= Bitmap != null ? Sampler(this) : Gradient != null ? Ramp(this) : null;
+        public bool Plain => Bitmap == null && Gradient == null;
     }
 
-    private readonly record struct Command(Op Op, Vector2[] Edges, float MinX, float MinY, float MaxX, float MaxY, Paint? Paint);
+    /// <param name="Quad">The edges are one four-cornered box.</param>
+    internal readonly record struct Command(Op Op, Vector2[] Edges, float MinX, float MinY, float MaxX, float MaxY, Paint? Paint, bool Quad = false);
 
     private readonly List<Command> _commands = [];
+    internal IReadOnlyList<Command> Commands => _commands;
 
     public void Clear() => _commands.Clear();
 
@@ -56,17 +68,17 @@ public sealed class SwfScene
     public void EndMask() => _commands.Add(new Command(Op.MaskEnd, [], 0, 0, 0, 0, null));
     public void PopMask() => _commands.Add(new Command(Op.MaskPop, [], 0, 0, 0, 0, null));
 
-    private void Fill(Vector2[] edges, Paint paint)
+    private void Fill(Vector2[] edges, Paint paint, bool quad = false)
     {
-        if (edges.Length < 4 || paint.At == null && paint.Solid.W <= 0) return;
+        if (edges.Length < 4 || paint.Plain && paint.Solid.W <= 0) return;
         var min = new Vector2(float.MaxValue);
         var max = new Vector2(float.MinValue);
         foreach (var p in edges) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
         if (float.IsNaN(min.X + min.Y + max.X + max.Y)) return;
-        _commands.Add(new Command(Op.Fill, edges, min.X, min.Y, max.X, max.Y, paint));
+        _commands.Add(new Command(Op.Fill, edges, min.X, min.Y, max.X, max.Y, paint, quad));
     }
 
-    public void Rectangle(SwfRect r, Matrix3x2 m, Vector4 colour) => Fill(Quad(r.XMin, r.YMin, r.XMax, r.YMax, m), new Paint { Solid = colour });
+    public void Rectangle(SwfRect r, Matrix3x2 m, Vector4 colour) => Fill(Quad(r.XMin, r.YMin, r.XMax, r.YMax, m), new Paint { Solid = colour }, true);
 
     private static Vector2[] Quad(float x0, float y0, float x1, float y1, Matrix3x2 m)
     {
@@ -79,7 +91,7 @@ public sealed class SwfScene
     {
         var s = size ?? new Vector2(bmp.Width * 20, bmp.Height * 20);
         var pixels = Matrix3x2.CreateScale(s.X / bmp.Width, s.Y / bmp.Height) * m;
-        if (Matrix3x2.Invert(pixels, out var inverse)) Fill(Quad(0, 0, s.X, s.Y, m), Sampler(bmp, inverse, false, cx));
+        if (Matrix3x2.Invert(pixels, out var inverse)) Fill(Quad(0, 0, s.X, s.Y, m), new Paint { Bitmap = bmp, Inverse = inverse, Colour = cx }, true);
     }
 
     public void Shape(SwfShape shape, Matrix3x2 m, SwfColorTransform cx, Func<int, SwfBitmap?> bitmaps)
@@ -105,7 +117,7 @@ public sealed class SwfScene
                     var ext = Vector2.Normalize(d) * half;
                     var n = new Vector2(-ext.Y, ext.X);
                     Vector2 p0 = a - ext + n, p1 = b + ext + n, p2 = b + ext - n, p3 = a - ext - n;
-                    Fill([p0, p1, p1, p2, p2, p3, p3, p0], paint);
+                    Fill([p0, p1, p1, p2, p2, p3, p3, p0], paint, true);
                 }
         }
     }
@@ -133,8 +145,10 @@ public sealed class SwfScene
         }
     }
 
-    private static Paint Sampler(SwfBitmap bmp, Matrix3x2 inverse, bool repeat, SwfColorTransform cx)
+    private static Func<float, float, Vector4> Sampler(Paint paint)
     {
+        var bmp = paint.Bitmap!;
+        var (inverse, cx, repeat) = (paint.Inverse, paint.Colour, paint.Repeat);
         byte[] px = bmp.Rgba;
         int w = bmp.Width, h = bmp.Height;
         Vector4 Texel(int u, int v)
@@ -145,16 +159,42 @@ public sealed class SwfScene
             return new Vector4(px[i], px[i + 1], px[i + 2], px[i + 3]);
         }
         bool plain = cx == SwfColorTransform.Identity;
-        return new Paint
+        return (x, y) =>
         {
-            At = (x, y) =>
-            {
-                var uv = Vector2.Transform(new Vector2(x, y), inverse) - new Vector2(0.5f);
-                float fu = MathF.Floor(uv.X), fv = MathF.Floor(uv.Y), tu = uv.X - fu, tv = uv.Y - fv;
-                int u = (int)fu, v = (int)fv;
-                var c = Vector4.Lerp(Vector4.Lerp(Texel(u, v), Texel(u + 1, v), tu), Vector4.Lerp(Texel(u, v + 1), Texel(u + 1, v + 1), tu), tv) / 255f;
-                return plain ? c : cx.Apply(c);
-            },
+            var uv = Vector2.Transform(new Vector2(x, y), inverse) - new Vector2(0.5f);
+            float fu = MathF.Floor(uv.X), fv = MathF.Floor(uv.Y), tu = uv.X - fu, tv = uv.Y - fv;
+            int u = (int)fu, v = (int)fv;
+            var c = Vector4.Lerp(Vector4.Lerp(Texel(u, v), Texel(u + 1, v), tu), Vector4.Lerp(Texel(u, v + 1), Texel(u + 1, v + 1), tu), tv) / 255f;
+            return plain ? c : cx.Apply(c);
+        };
+    }
+
+    /// <summary>A gradient's 256 colours.</summary>
+    internal static Vector4[] RampOf(SwfFillStyle style)
+    {
+        var ramp = new Vector4[256];
+        for (int i = 0, s = 0; i < 256; i++)
+        {
+            while (s < style.Stops.Count && style.Stops[s].Ratio < i) s++;
+            var next = style.Stops[Math.Min(s, style.Stops.Count - 1)];
+            var prev = style.Stops[Math.Max(0, Math.Min(s, style.Stops.Count) - 1)];
+            float span = next.Ratio - prev.Ratio;
+            ramp[i] = Vector4.Lerp(prev.Color.ToVector(), next.Color.ToVector(), span <= 0 ? 1 : Math.Clamp((i - prev.Ratio) / span, 0, 1));
+        }
+        return ramp;
+    }
+
+    private static Func<float, float, Vector4> Ramp(Paint paint)
+    {
+        var ramp = RampOf(paint.Gradient!);
+        for (int i = 0; i < ramp.Length; i++) ramp[i] = paint.Colour.Apply(ramp[i]);
+        var inverse = paint.Inverse;
+        bool linear = paint.Gradient!.Kind == SwfFillKind.LinearGradient;
+        return (x, y) =>
+        {
+            var g = Vector2.Transform(new Vector2(x, y), inverse);
+            float t = linear ? (g.X + 16384f) / 32768f : g.Length() / 16384f;
+            return ramp[(int)(Math.Clamp(t, 0f, 1f) * 255f)];
         };
     }
 
@@ -163,27 +203,8 @@ public sealed class SwfScene
         if (style.Kind == SwfFillKind.Solid) return new Paint { Solid = cx.Apply(style.Color.ToVector()) };
         if (!Matrix3x2.Invert(style.Matrix.ToMatrix3x2() * m, out var inverse)) return new Paint();
         if (style.Kind == SwfFillKind.Bitmap)
-            return bitmaps(style.BitmapId) is { } bmp ? Sampler(bmp, inverse, style.Repeat, cx) : new Paint { Solid = cx.Apply(new Vector4(0.5f, 0.5f, 0.55f, 0.35f)) };
-        if (style.Stops.Count == 0) return new Paint();
-        var ramp = new Vector4[256];
-        for (int i = 0, s = 0; i < 256; i++)
-        {
-            while (s < style.Stops.Count && style.Stops[s].Ratio < i) s++;
-            var next = style.Stops[Math.Min(s, style.Stops.Count - 1)];
-            var prev = style.Stops[Math.Max(0, Math.Min(s, style.Stops.Count) - 1)];
-            float span = next.Ratio - prev.Ratio;
-            ramp[i] = cx.Apply(Vector4.Lerp(prev.Color.ToVector(), next.Color.ToVector(), span <= 0 ? 1 : Math.Clamp((i - prev.Ratio) / span, 0, 1)));
-        }
-        bool linear = style.Kind == SwfFillKind.LinearGradient;
-        return new Paint
-        {
-            At = (x, y) =>
-            {
-                var g = Vector2.Transform(new Vector2(x, y), inverse);
-                float t = linear ? (g.X + 16384f) / 32768f : g.Length() / 16384f;
-                return ramp[(int)(Math.Clamp(t, 0f, 1f) * 255f)];
-            },
-        };
+            return bitmaps(style.BitmapId) is { } bmp ? new Paint { Bitmap = bmp, Inverse = inverse, Repeat = style.Repeat, Colour = cx } : new Paint { Solid = cx.Apply(new Vector4(0.5f, 0.5f, 0.55f, 0.35f)) };
+        return style.Stops.Count == 0 ? new Paint() : new Paint { Gradient = style, Inverse = inverse, Colour = cx };
     }
 
     // ---- Drawing ------------------------------------------------------------------------------------------------
