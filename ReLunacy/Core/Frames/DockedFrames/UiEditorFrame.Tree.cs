@@ -188,9 +188,10 @@ public sealed partial class UiEditorFrame
         var lib = _library!;
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("##ui_filter", LM.Get("GUI_UiEditor_Filter"), ref _filter, 128);
+        if (!ImGui.BeginChild("##ui_symbols")) { ImGui.EndChild(); return; }
+        ImGui.SeparatorText(LM.Get("GUI_UiEditor_SymbolsOf", _movieName));
         ImGui.Checkbox(LM.Get("GUI_UiEditor_ExportedOnly"), ref _exportedOnly);
         Tip("GUI_UiEditor_ExportedOnlyTip");
-        if (!ImGui.BeginChild("##ui_symbols")) { ImGui.EndChild(); return; }
         if (ImGui.Selectable($"{Icons.Home}  _root", !_preview && _timeline == 0)) SetTimeline(0);
         foreach (var (id, tag) in lib.Characters.OrderBy(kv => lib.Exports.TryGetValue(kv.Key, out var n) ? n : "~" + kv.Key.ToString("D5")).ToList())
         {
@@ -203,10 +204,12 @@ public sealed partial class UiEditorFrame
             if (ImGui.Selectable($"{Icon(tag.Kind)}  {label}##sym{id}", _selectedSymbol == id, ImGuiSelectableFlags.AllowDoubleClick))
             {
                 _selectedSymbol = id;
+                _picked = null;
                 _selection.Clear();
                 _live = null;
                 if (sprite && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) SetTimeline(id);
             }
+            bool menu = ImGui.IsItemHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right);
             if (ImGui.BeginDragDropSource())
             {
                 int payload = id;
@@ -214,12 +217,16 @@ public sealed partial class UiEditorFrame
                 ImGui.TextUnformatted(label);
                 ImGui.EndDragDropSource();
             }
-            if (!ImGui.BeginPopupContextItem($"##symmenu{id}")) continue;
+            if (sprite && export != null) ClassBeside(OwnSymbols.Find(a => a.Id == id));
+            if (menu) ImGui.OpenPopup($"##symmenu{id}");
+            if (!ImGui.BeginPopup($"##symmenu{id}")) continue;
             _selectedSymbol = id;
+            _picked = null;
             if (ImGui.MenuItem(LM.Get("GUI_UiEditor_EditSymbol"), "", false, sprite)) SetTimeline(id);
             if (ImGui.MenuItem(LM.Get("GUI_UiEditor_PlaceSymbol"))) { Before(LM.Get("GUI_UiEditor_UndoAdd")); Place(id); }
             ImGui.EndPopup();
         }
+        if (_over != null) DrawOverSymbols();
         ImGui.EndChild();
     }
 

@@ -1256,6 +1256,19 @@ public sealed class MoviePlayer
         Root.Draw(scene, Root.Matrix * view, Root.Color, this);
     }
 
+    /// <summary>Draws one object alone, filling a box of pixels. False when it shows nothing.</summary>
+    public bool Draw(SwfScene scene, DisplayNode node, Vector2 size)
+    {
+        if (node.LocalBounds() is not { Width: > 0, Height: > 0 } b) return false;
+        float zoom = Math.Min(3 / 20f, Math.Min(size.X / b.Width, size.Y / b.Height));
+        var m = Matrix3x2.CreateTranslation(-(b.XMin + b.Width / 2f), -(b.YMin + b.Height / 2f)) * Matrix3x2.CreateScale(zoom) * Matrix3x2.CreateTranslation(size / 2);
+        View = Matrix3x2.Invert(node.GlobalMatrix(), out var back) ? back * m : m;
+        _masks.Clear();
+        foreach (var c in Clips(Root)) if (c.Mask is { Removed: false } mask) _masks.Add(mask);
+        node.Draw(scene, m, SwfColorTransform.Identity, this);
+        return true;
+    }
+
     internal MovieEdit? Editing;
     private const int Dim = 90;
     private static readonly SwfColorTransform Dimmed = SwfColorTransform.Identity with { MulR = Dim, MulG = Dim, MulB = Dim };

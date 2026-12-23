@@ -64,6 +64,7 @@ public sealed partial class UiEditorFrame
 
     private void ListScripts(bool fresh)
     {
+        _ownSymbols = null;
         if (fresh)
         {
             _open = null;
@@ -180,6 +181,7 @@ public sealed partial class UiEditorFrame
             byte[] code = pcode ? As2.Assemble(text) : As2Compiler.Compile(text, source!.Original);
             Before(LM.Get("GUI_UiEditor_UndoScript"));
             s.Tag.Body = s.Class ? [s.Tag.Body[0], s.Tag.Body[1], .. code] : code;
+            _ownSymbols = null;
             _drafts.Remove(DraftKey(s, true));
             _drafts.Remove(DraftKey(s, false));
             if (pcode) _sources.Remove(s.Key);

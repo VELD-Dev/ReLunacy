@@ -106,6 +106,8 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         _timeline = 0;
         _frame = 0;
         _back.Clear();
+        _selectedSymbol = -1;
+        _picked = null;
         _selection.Clear();
         _hidden.Clear();
         _undo.Clear();

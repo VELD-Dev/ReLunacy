@@ -13,6 +13,7 @@ public sealed partial class UiEditorFrame
         ImGui.PushItemWidth(Math.Max(90, ImGui.GetContentRegionAvail().X * 0.6f));
         if (_live is { Removed: false } node) DrawLive(node);
         else if (!_preview && _selection.Count > 0) DrawPlaced();
+        else if (_picked != null && OverSymbols().Find(a => a.Name == _picked) is { } picked) DrawPicked(picked);
         else if (_selectedSymbol >= 0 && _library!.Characters.ContainsKey(_selectedSymbol)) DrawSymbol(_selectedSymbol);
         else if (!_preview && _timeline != 0) DrawSymbol(_timeline);
         else DrawMovie();
@@ -314,6 +315,9 @@ public sealed partial class UiEditorFrame
         ImGui.SeparatorText(_library!.Describe(id));
         if (ImGui.Button(ImGuiPlus.Label(Icons.Plus, LM.Get("GUI_UiEditor_PlaceSymbol")))) { Before(LM.Get("GUI_UiEditor_UndoAdd")); Place(id); return; }
         DrawDefinition(id);
+        if (OwnSymbols.Find(a => a.Id == id) is not { } own) return;
+        ImGui.SeparatorText(LM.Get("GUI_UiEditor_AttachOwn"));
+        DrawAttach(own, _library, false);
     }
 
     /// <summary>What every instance of a symbol shares.</summary>

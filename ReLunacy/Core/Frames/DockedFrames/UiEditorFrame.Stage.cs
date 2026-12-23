@@ -66,6 +66,7 @@ public sealed partial class UiEditorFrame
         if (_gpu?.Output is { } output) LunaWindow.Instance.imGuiController.ReleaseImGuiBinding(output);
         _gpu?.Dispose();
         _gpu = null;
+        ReleaseSample();
     }
 
     // ---- Playing ------------------------------------------------------------------------------------------------
@@ -231,6 +232,7 @@ public sealed partial class UiEditorFrame
 
     private void SetTimeline(int id, bool remember = true, MovieClip? clip = null)
     {
+        _picked = null;
         var stage = StageView;
         if (remember && id != _timeline) _back.Add(_timeline);
         if (_player == null) StartPreview();
