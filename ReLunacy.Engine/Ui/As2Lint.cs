@@ -3,7 +3,12 @@ using static ReLunacy.Engine.Ui.As2Syntax;
 namespace ReLunacy.Engine.Ui;
 
 /// <summary>Something to say about a line of a script, counted from 1.</summary>
-public sealed record As2Message(int Line, string Text, bool Error);
+public sealed record As2Message(int Line, string Text, bool Error)
+{
+    /// <summary>Where in the line, from 0; the whole line when the length is 0.</summary>
+    public int Column { get; init; }
+    public int Length { get; init; }
+}
 
 /// <summary>Checks a script as it is written: what stops it compiling, and what compiles but looks wrong.</summary>
 public static class As2Lint

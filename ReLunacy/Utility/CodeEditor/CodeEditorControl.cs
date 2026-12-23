@@ -64,6 +64,9 @@ public sealed class CodeEditorControl
     /// </summary>
     public Func<IReadOnlyList<TextHighlight>>? Backgrounds { get; set; }
 
+    /// <summary>What to write after a line's text, and its colour.</summary>
+    public Func<int, (string Text, uint Colour)?>? LineNotes { get; set; }
+
     /// <summary>Where the caret is on screen, at its baseline bottom-left. Updated every frame the
     /// editor draws, not only when the caret is visible, so a popup anchored to it does not jump
     /// with the blink.</summary>
@@ -896,6 +899,8 @@ public sealed class CodeEditorControl
             }
 
             string text = Document[line];
+            if (LineNotes?.Invoke(line) is { } note)
+                draw.AddText(new Vector2(VisualX(textOrigin, charWidth, line, text.Length) + charWidth * 3, y), note.Colour, note.Text);
             if (text.Length == 0) continue;
 
             var spans = Highlighter?.Invoke(line, text);

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Numerics;
 using ReLunacy.Core.Frames.DockedFrames.LuaEnvironment;
 using ReLunacy.Engine.Ui;
@@ -41,20 +40,18 @@ public sealed partial class UiEditorFrame
     private int _checkedVersion = -1, _checkingVersion;
     private long _typedAt;
 
-    private readonly Dictionary<string, (string Path, DateTime Written)> _outside = [];
-    private long _polledAt;
-
     private void SetUpCode()
     {
         _highlighter = new As2SyntaxHighlighter(_code.Document);
         _code.Highlighter = (line, _) => _highlighter.ForLine(line, _code.Theme);
         _code.OpensScope = caret => _code.Document[caret.Line][..caret.Column].TrimEnd().EndsWith('{');
-        _code.InterceptKey = key => _codeSearch.HandleKey(key, _code);
+        _code.InterceptKey = key => AssistKey(key) || _codeSearch.HandleKey(key, _code);
+        _code.LineNotes = LineNote;
         _code.Backgrounds = () =>
         {
             uint error = ImGui.GetColorU32(new Vector4(1f, 0.2f, 0.2f, 0.25f)), warning = ImGui.GetColorU32(new Vector4(1f, 0.75f, 0.1f, 0.18f));
             var list = _messages.Where(m => m.Line >= 1 && m.Line <= _code.Document.LineCount)
-                .Select(m => new TextHighlight(m.Line - 1, 0, Math.Max(1, _code.Document[m.Line - 1].Length), m.Error ? error : warning)).ToList();
+                .Select(m => new TextHighlight(m.Line - 1, m.Column, m.Length > 0 ? m.Length : Math.Max(1, _code.Document[m.Line - 1].Length), m.Error ? error : warning)).ToList();
             list.AddRange(_codeSearch.Highlights(_code.Theme));
             return list;
         };
@@ -65,14 +62,15 @@ public sealed partial class UiEditorFrame
     private void ListScripts(bool fresh)
     {
         _ownSymbols = null;
+        _ownKnown = null;
         if (fresh)
         {
             _open = null;
             _sources.Clear();
             _drafts.Clear();
-            _outside.Clear();
             _found = null;
             _messages = [];
+            _mentioned = _movieRef != null ? As2Knowledge.Mentioned(_library!) : null;
         }
         var list = new List<Script>();
         void Frames(int symbol, List<SwfTag> timeline, string owner)
@@ -102,6 +100,7 @@ public sealed partial class UiEditorFrame
         foreach (var (id, tag) in _library!.Characters.OrderBy(c => c.Key))
             if (tag.Kind == SwfTagCode.DefineSprite) Frames(id, tag.Children!, _library.Exports.GetValueOrDefault(id) ?? $"#{id}");
         _scripts = list;
+        if (fresh) FindOutside();
 
         if (_open == null) return;
         var before = _open;
@@ -121,6 +120,9 @@ public sealed partial class UiEditorFrame
         {
             var original = As2Decompiler.Decompile(s.Tag.Body, s.Start);
             read = new Source(s.Tag.Body, original.Text.ReplaceLineEndings("\n"), original);
+            // Changed here, by moving an object say: the source as written stays, but for the lines that changed.
+            if (has?.Original != null && As2Decompiler.Decompile(has.Body, s.Start).Text.ReplaceLineEndings("\n") is var before && before != has.Text
+                && As2Keep.Carry(has.Text, before, read.Text) is { } carried && Means(carried, original) == read.Text) read = read with { Text = carried };
         }
         catch (Exception e) when (e is As2Decompiler.DecompileException or InvalidDataException or IndexOutOfRangeException or ArgumentException or InvalidOperationException)
         {
@@ -138,6 +140,7 @@ public sealed partial class UiEditorFrame
         _messages = [];
         _checkedVersion = -1;
         _typedAt = 0;
+        _items = [];
     }
 
     private void OpenScript(Script s, int line = 0, string? find = null)
@@ -182,6 +185,7 @@ public sealed partial class UiEditorFrame
             Before(LM.Get("GUI_UiEditor_UndoScript"));
             s.Tag.Body = s.Class ? [s.Tag.Body[0], s.Tag.Body[1], .. code] : code;
             _ownSymbols = null;
+            _ownKnown = null;
             _drafts.Remove(DraftKey(s, true));
             _drafts.Remove(DraftKey(s, false));
             if (pcode) _sources.Remove(s.Key);
@@ -231,7 +235,7 @@ public sealed partial class UiEditorFrame
         return true;
     }
 
-    // ---- Checking and outside editors --------------------------------------------------------------------------------
+    // ---- Checking --------------------------------------------------------------------------------
 
     private void PollScripts()
     {
@@ -246,50 +250,15 @@ public sealed partial class UiEditorFrame
             string text = _code.Document.GetText();
             var original = Read(_open).Original;
             _checkingVersion = _code.Document.Version;
-            _checking = Task.Run(() => As2Lint.Check(text, original));
-        }
-        if (now - _polledAt < 500 || _outside.Count == 0) return;
-        _polledAt = now;
-        foreach (var (key, file) in _outside.ToList())
-        {
-            try
+            var (own, over, trusted) = (OwnKnown, OverKnown(), Trusted());
+            _checking = Task.Run(() =>
             {
-                if (!File.Exists(file.Path) || File.GetLastWriteTimeUtc(file.Path) is var written && written == file.Written) continue;
-                string text = File.ReadAllText(file.Path).ReplaceLineEndings("\n");
-                // Caught between emptying the file and filling it.
-                if (text.Length == 0) continue;
-                _outside[key] = (file.Path, File.GetLastWriteTimeUtc(file.Path));
-                bool pcode = key.EndsWith("|p", StringComparison.Ordinal);
-                if (_scripts.Find(s => s.Key == (pcode ? key[..^2] : key)) is not { } script) continue;
-                _drafts[key] = text;
-                if (_open?.Key == script.Key && _pcode == pcode) ShowText(text);
-                if (!Apply(script, pcode)) continue;
-                _status = LM.Get("GUI_UiEditor_ScriptApplied", script.Title);
-                Changed();
-                if (_preview) Reload(); else { _previewStale = true; _changedAt = Environment.TickCount64; }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status = e.Message; }
+                var found = As2Lint.Check(text, original);
+                found.AddRange(new As2Assist(text, own, over).Check(trusted));
+                return found.OrderBy(m => m.Line).ThenByDescending(m => m.Error).ToList();
+            });
         }
-    }
-
-    /// <summary>Writes the script to a file and opens it in another editor; each save there comes back in.</summary>
-    private void OpenOutside(string command)
-    {
-        if (_open == null) return;
-        try
-        {
-            string folder = Path.Combine(Path.GetTempPath(), "ReLunacy", "scripts", Path.GetFileNameWithoutExtension(_movieName));
-            Directory.CreateDirectory(folder);
-            string name = new(_open.Title.Select(c => char.IsLetterOrDigit(c) || c is '_' or '-' ? c : '_').ToArray());
-            string path = Path.Combine(folder, $"{name}{(_pcode ? ".txt" : ".as")}");
-            File.WriteAllText(path, _code.Document.GetText().ReplaceLineEndings("\n"));
-            _outside[DraftKey(_open)] = (path, File.GetLastWriteTimeUtc(path));
-            var start = command.Length > 0 ? new ProcessStartInfo(command) { UseShellExecute = false } : new ProcessStartInfo(path) { UseShellExecute = true };
-            if (command.Length > 0) start.ArgumentList.Add(path);
-            Process.Start(start);
-            _status = path;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException) { _status = e.Message; }
+        PollOutside();
     }
 
     // ---- The list ------------------------------------------------------------------------------------------------------
@@ -332,6 +301,13 @@ public sealed partial class UiEditorFrame
             }
         }
         ImGui.EndChild();
+    }
+
+    private void KeepDraft()
+    {
+        if (_open is not { } script) return;
+        string text = _code.Document.GetText().ReplaceLineEndings("\n");
+        if (text == Current(script)) _drafts.Remove(DraftKey(script)); else _drafts[DraftKey(script)] = text;
     }
 
     private void FindInScripts(string text)
@@ -409,15 +385,15 @@ public sealed partial class UiEditorFrame
         if (_code.TextChanged)
         {
             _typedAt = Environment.TickCount64;
-            string text = _code.Document.GetText().ReplaceLineEndings("\n");
-            if (text == Current(script)) _drafts.Remove(key); else _drafts[key] = text;
+            KeepDraft();
         }
+        DrawAssist();
         if (messages == 0 || !ImGui.BeginChild("##ui_messages")) { if (messages > 0) ImGui.EndChild(); return; }
         foreach (var m in _messages)
         {
             ImGui.PushStyleColor(ImGuiCol.Text, m.Error ? new Vector4(1, 0.45f, 0.45f, 1) : new Vector4(1, 0.8f, 0.35f, 1));
             if (ImGui.Selectable($"{Icons.Warning}  {m.Line}: {m.Text}##msg{m.Line}{m.Text}") && m.Line <= _code.Document.LineCount)
-                _code.MoveCaretTo(new TextPosition(m.Line - 1, 0));
+                _code.MoveCaretTo(new TextPosition(m.Line - 1, m.Column));
             ImGui.PopStyleColor();
         }
         ImGui.EndChild();

@@ -307,6 +307,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         }
         PollScripts();
         Shortcuts();
+        DrawOutside();
 
         var avail = ImGui.GetContentRegionAvail();
         float grip = 6f;
