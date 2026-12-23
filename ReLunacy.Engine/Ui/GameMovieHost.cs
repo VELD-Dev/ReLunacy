@@ -226,7 +226,7 @@ public sealed class GameMovieHost(GameMovieRef? movie, string? moviePath, GameId
         [
             new("sample.one", "First mod", "1.0.0", "Somebody", "A short description."),
             new("sample.two", "Second mod", "0.3.1", "Somebody else", "Another mod, with a longer description than the first one."),
-            new("sample.three", "Third mod", "2.1.0", "Nobody", ""),
+            new("sample.three", "Third mod", "2.1.0", "Nobody", "") { HasCode = false },
         ];
     }
 

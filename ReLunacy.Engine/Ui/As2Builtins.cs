@@ -353,6 +353,9 @@ internal static class As2Builtins
     public static readonly Dictionary<string, string> Commands = new()
     {
         ["Luna.GetMods"] = "LunaSDK: lists the installed mods. Value: String(this). Calls luna_addMod for each, then luna_endMods",
+        ["Luna.GetConfig"] = "LunaSDK: lists a mod's settings. Value: String(this) + \"|\" + guid. Calls luna_addConfig for each, then luna_endConfig",
+        ["Luna.StepConfig"] = "LunaSDK: changes a setting. Value: String(this) + \"|\" + guid + \"|\" + key + \"|\" + steps. Calls luna_setConfig",
+        ["Luna.SaveConfig"] = "LunaSDK: writes a mod's settings to its file. Value: the mod's guid",
         ["Localize2"] = "Puts a text in a variable. Value: \"TAG:path.variable\"",
         ["playSound"] = "Plays a sound by name",
     };

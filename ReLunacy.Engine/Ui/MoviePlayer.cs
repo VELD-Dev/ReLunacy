@@ -868,6 +868,8 @@ public sealed class MoviePlayer
     // ---- A mod's movie over the game's
 
     private readonly List<Action> _answers = [];
+    private readonly Dictionary<string, UiModSettings> _settings = [];
+    private UiModSettings Settings(string guid) => _settings.TryGetValue(guid, out var s) ? s : _settings[guid] = new();
     private HashSet<SwfTag>? _ownTags;
     /// <summary>The movie being edited: the one played, or the mod's loaded over it.</summary>
     public SwfLibrary Edited { get; private set; }
@@ -1199,9 +1201,17 @@ public sealed class MoviePlayer
                 _answers.Add(() =>
                 {
                     object? clip = Vm.Resolve(args);
-                    foreach (var mod in mods()) Vm.CallMethodSafely(clip, "luna_addMod", mod.Guid, mod.Name, mod.Version, mod.Author, mod.Description, false, "");
+                    foreach (var mod in mods()) Vm.CallMethodSafely(clip, "luna_addMod", mod.Guid, mod.Name, mod.Version, mod.Author, mod.Description, false, "", (double)(mod.HasCode ? Settings(mod.Guid).Count : 0));
                     Vm.CallMethodSafely(clip, "luna_endMods");
                 });
+                return;
+            case "luna.getconfig" when args.Split('|') is [var asker, var guid]:
+                _answers.Add(() => Settings(guid).Send(Vm, Vm.Resolve(asker), guid));
+                return;
+            case "luna.stepconfig" when args.Split('|') is [var asker, var guid, var key, var steps]:
+                _answers.Add(() => Settings(guid).Move(Vm, Vm.Resolve(asker), key, int.TryParse(steps, out int by) ? by : 1));
+                return;
+            case "luna.saveconfig":
                 return;
             case "stoptween":
                 _tweens.RemoveAll(t => t.Id == (int)Num(0));

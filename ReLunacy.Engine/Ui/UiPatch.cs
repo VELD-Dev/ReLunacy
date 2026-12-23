@@ -14,13 +14,15 @@ public sealed record UiModInfo(string Guid, string Name, string Version, string 
 {
     public List<UiInjection> Injections { get; } = [];
     public string? Lang { get; private set; }
+    /// <summary>Only a mod with a module can have settings.</summary>
+    public bool HasCode { get; init; } = true;
 
     public static UiModInfo? Read(string folder)
     {
         try
         {
             if (JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "mod.json"))) is not JsonObject o || Text(o, "guid") is not { Length: > 0 } guid) return null;
-            var mod = new UiModInfo(guid, Text(o, "name") ?? guid, Text(o, "version") ?? "", Text(o, "author") ?? "", Text(o, "description") ?? "");
+            var mod = new UiModInfo(guid, Text(o, "name") ?? guid, Text(o, "version") ?? "", Text(o, "author") ?? "", Text(o, "description") ?? "") { HasCode = Text(o, "module") is { Length: > 0 } };
             if (o["ui"] is not JsonObject ui) return mod;
             mod.Lang = Text(ui, "lang");
             foreach (var entry in ui["inject"] as JsonArray ?? [])
