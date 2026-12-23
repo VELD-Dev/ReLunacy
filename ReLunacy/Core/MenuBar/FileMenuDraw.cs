@@ -41,6 +41,11 @@ internal static class FileMenuDraw
         bool open = ProjectSession.Current != null;
         if (ImGui.MenuItem(LM.Get("GUI_Project_Levels"), "", false, open))
             LunaWindow.Instance.AddFrame(new ProjectLevelsModal());
+        if (ImGui.MenuItem(LM.Get("GUI_Project_Settings"), "", false, open))
+        {
+            if (LunaWindow.Instance.GetFirstFrame<ProjectSettingsFrame>() is { } settings) settings.Focus();
+            else LunaWindow.Instance.AddFrame(new ProjectSettingsFrame());
+        }
         if (ImGui.MenuItem(LM.Get("GUI_Project_Close"), "", false, open))
             ProjectSession.Close();
     }

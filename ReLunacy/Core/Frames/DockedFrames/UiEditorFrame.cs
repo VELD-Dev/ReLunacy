@@ -618,7 +618,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
 
     private UiPatch Patch(out string path)
     {
-        var patch = new UiPatch { Guid = _modGuid, Name = _modGuid };
+        var patch = new UiPatch { Guid = _modGuid, Name = _project?.Name ?? _modGuid, Project = _project };
         path = "ui/" + _movieName;
         patch.Movies[path] = _movie!;
         foreach (var (file, bytes) in _added) patch.Files["ui/" + file] = bytes;

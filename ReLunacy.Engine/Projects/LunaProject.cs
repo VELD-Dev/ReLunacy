@@ -55,6 +55,9 @@ public sealed class ProjectManifest
 {
     public int Format { get; set; } = LunaProject.FormatVersion;
     public string Name { get; set; } = "";
+    public string? Version { get; set; }
+    public string? Author { get; set; }
+    public string? Description { get; set; }
     public string? Game { get; set; }
     /// <summary>The folder holding packed/ (a game's USRDIR).</summary>
     public string GameRoot { get; set; } = "";
@@ -63,6 +66,20 @@ public sealed class ProjectManifest
     public List<ProjectArchive> Archives { get; set; } = [];
     /// <summary>The editor's own data, which installs nothing by itself: bake lights, imported assets, notes.</summary>
     public JsonObject Editor { get; set; } = new() { ["notes"] = "", ["bakeLights"] = new JsonArray(), ["importedAssets"] = new JsonArray() };
+}
+
+/// <summary>What the project says of itself, and gives the mods it exports. An empty version, author or description leaves a
+/// mod its own.</summary>
+public sealed partial record ProjectInfo(string Name, string Version, string Author, string Description)
+{
+    /// <summary>What the LunaSDK loader takes, in UTF-8 bytes with the closing zero.</summary>
+    public const int NameMax = 96, VersionMax = 64, DescriptionMax = 256;
+
+    /// <summary>A version as the loader reads it: 1.4.2, 2.0.0-beta.1, 1.0.0+5.</summary>
+    public static bool IsVersion(string text) => SemVer().IsMatch(text);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z")]
+    private static partial System.Text.RegularExpressions.Regex SemVer();
 }
 
 public sealed record ProjectUiMod(string Guid, string Folder, Dictionary<string, string> Screens);
@@ -185,6 +202,45 @@ public sealed class LunaProject : IGameFileOverlay
     {
         get { lock (_lock) return Manifest.Archives.Sum(a => a.Entries.Count); }
     }
+
+    // ----- Info -----
+
+    public ProjectInfo Info
+    {
+        get
+        {
+            lock (_lock) return new ProjectInfo(Manifest.Name, Manifest.Version ?? "", Manifest.Author ?? "", Manifest.Description ?? "");
+        }
+        set
+        {
+            if (value.Name.Length == 0) throw new ArgumentException("A project needs a name");
+            if (value.Version.Length > 0 && !ProjectInfo.IsVersion(value.Version)) throw new ArgumentException($"{value.Version} is not a version");
+            lock (_lock)
+            {
+                var previous = Info;
+                if (value == previous) return;
+                Set(value);
+                try { Save(); }
+                catch
+                {
+                    Set(previous);
+                    throw;
+                }
+                Revision++;
+            }
+
+            void Set(ProjectInfo info)
+            {
+                Manifest.Name = info.Name;
+                Manifest.Version = info.Version.Length > 0 ? info.Version : null;
+                Manifest.Author = info.Author.Length > 0 ? info.Author : null;
+                Manifest.Description = info.Description.Length > 0 ? info.Description : null;
+            }
+        }
+    }
+
+    /// <summary>Whether the project was given a name other than its file's. Only then does it rename a mod that has one.</summary>
+    public bool Renamed => Name != Path.GetFileNameWithoutExtension(ManifestPath);
 
     // ----- Overlay -----
 

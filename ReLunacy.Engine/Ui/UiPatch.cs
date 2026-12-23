@@ -66,6 +66,8 @@ public sealed class UiPatch
     public string ModVersion = "1.0.0";
     public string Author = "";
     public string Description = "";
+    /// <summary>The project the mod is made in: what it says of itself goes over what the mod.json says.</summary>
+    public Projects.LunaProject? Project;
     /// <summary>LunaSDK game ranges, as mod.json writes them.</summary>
     public List<string> Games = ["NPUA80966:[01.20,01.20]"];
 
@@ -84,7 +86,7 @@ public sealed class UiPatch
     public static UiPatch FromProject(Projects.LunaProject project)
     {
         var mod = project.UiMod;
-        var patch = new UiPatch { Guid = mod.Guid, Name = project.Name };
+        var patch = new UiPatch { Guid = mod.Guid, Name = project.Name, Project = project };
         static bool IsMovie(string path) => path.EndsWith(".swf", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase);
         static string Folder(string path) => path[..(path.LastIndexOf('/') + 1)];
         foreach (var archive in project.Archives())
@@ -149,6 +151,13 @@ public sealed class UiPatch
         manifest["version"] ??= ModVersion;
         if (Author.Length > 0) manifest["author"] ??= Author;
         manifest["description"] ??= Description;
+        if (Project?.Info is { } info)
+        {
+            if (Project.Renamed) manifest["name"] = info.Name;
+            if (info.Version.Length > 0) manifest["version"] = info.Version;
+            if (info.Author.Length > 0) manifest["author"] = info.Author;
+            if (info.Description.Length > 0) manifest["description"] = info.Description;
+        }
         manifest["games"] ??= new JsonArray(Games.Select(g => (JsonNode)JsonValue.Create(g)!).ToArray());
         // Translations already in the folder stay in use.
         var lang = (manifest["ui"] as JsonObject)?["lang"]?.DeepClone();
