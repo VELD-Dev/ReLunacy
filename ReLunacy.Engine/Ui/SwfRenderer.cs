@@ -64,7 +64,66 @@ public sealed class SwfScene
     private readonly List<Command> _commands = [];
     internal IReadOnlyList<Command> Commands => _commands;
 
-    public void Clear() => _commands.Clear();
+    public void Clear() { _commands.Clear(); _grid = null; }
+
+    /// <summary>A stretched clip's scaling grid: shapes in it keep their borders' size and the middle takes the rest.</summary>
+    internal sealed class Grid
+    {
+        private readonly Matrix3x2 _world, _inverse;
+        private readonly float[] _fromX, _toX, _fromY, _toY;
+
+        private Grid(SwfRect grid, SwfRect bounds, float width, float height, Matrix3x2 world, Matrix3x2 inverse)
+        {
+            (_world, _inverse) = (world, inverse);
+            (_fromX, _toX) = Axis(bounds.XMin, grid.XMin, grid.XMax, bounds.XMax, width);
+            (_fromY, _toY) = Axis(bounds.YMin, grid.YMin, grid.YMax, bounds.YMax, height);
+        }
+
+        /// <param name="own">The clip's own placement: only its scale is made up for, not its parents'.</param>
+        /// <param name="world">From the clip to the output.</param>
+        public static Grid? Of(SwfRect grid, SwfRect bounds, Matrix3x2 own, Matrix3x2 world)
+        {
+            float width = bounds.Width * new Vector2(own.M11, own.M12).Length(), height = bounds.Height * new Vector2(own.M21, own.M22).Length();
+            return width > 0 && height > 0 && Matrix3x2.Invert(world, out var inverse) ? new Grid(grid, bounds, width, height, world, inverse) : null;
+        }
+
+        // As the game does (0x8ABE60), down to the 0.05 that leaves some middle when the borders alone are too large.
+        private static (float[] From, float[] To) Axis(float start, float a, float b, float end, float size)
+        {
+            float first = (a - start) / size, last = (end - b) / size;
+            if (first + last > 1) { float sum = first + last + 0.05f; first /= sum; last /= sum; }
+            return ([start, a, b, end], [start, start + first * (end - start), end - last * (end - start), end]);
+        }
+
+        private static (float Scale, float Offset) Cell(float[] from, float[] to, float at)
+        {
+            int i = at < from[1] ? 0 : at > from[2] ? 2 : 1;
+            float length = from[i + 1] - from[i], scale = length > 0 ? (to[i + 1] - to[i]) / length : 1;
+            return (scale, to[i] - from[i] * scale);
+        }
+
+        /// <summary>What the cell a point falls in does to the output.</summary>
+        public Matrix3x2 At(Vector2 output)
+        {
+            var p = Vector2.Transform(output, _inverse);
+            var (sx, ox) = Cell(_fromX, _toX, p.X);
+            var (sy, oy) = Cell(_fromY, _toY, p.Y);
+            return _inverse * new Matrix3x2(sx, 0, 0, sy, ox, oy) * _world;
+        }
+
+        public Vector2 Move(Vector2 output)
+        {
+            var p = Vector2.Transform(output, _inverse);
+            var (sx, ox) = Cell(_fromX, _toX, p.X);
+            var (sy, oy) = Cell(_fromY, _toY, p.Y);
+            return Vector2.Transform(new Vector2(p.X * sx + ox, p.Y * sy + oy), _world);
+        }
+    }
+
+    private Grid? _grid;
+
+    /// <summary>Shapes added next follow a clip's grid, the innermost clip that has one; returns what to put back after it.</summary>
+    internal Grid? Use(Grid? grid) { var last = _grid; _grid = grid; return last; }
 
     /// <summary>What is added next up to <see cref="EndMask"/> is a mask for what follows it, until <see cref="PopMask"/>.</summary>
     public void BeginMask() => _commands.Add(new Command(Op.MaskBegin, [], 0, 0, 0, 0, null));
@@ -103,7 +162,19 @@ public sealed class SwfScene
         {
             var pts = new Vector2[edges.Count];
             for (int i = 0; i < edges.Count; i++) pts[i] = Vector2.Transform(edges[i], m);
-            Fill(pts, PaintOf(style, m, cx, bitmaps));
+            var painted = m;
+            if (_grid != null && pts.Length > 0)
+            {
+                // A gradient or picture takes the cell its fill sits in: the frames give each border and corner its own.
+                if (style.Kind != SwfFillKind.Solid)
+                {
+                    Vector2 min = pts[0], max = pts[0];
+                    foreach (var p in pts) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
+                    painted = m * _grid.At((min + max) / 2);
+                }
+                for (int i = 0; i < pts.Length; i++) pts[i] = _grid.Move(pts[i]);
+            }
+            Fill(pts, PaintOf(style, painted, cx, bitmaps));
         }
         float scale = MathF.Sqrt(MathF.Abs(m.GetDeterminant()));
         foreach (var (style, lines) in shape.Strokes)
@@ -115,12 +186,13 @@ public sealed class SwfScene
         }
     }
 
-    private static void Stroke(List<Vector2> to, Vector2[] line, Matrix3x2 m, SwfLineStyle style, float half)
+    private void Stroke(List<Vector2> to, Vector2[] line, Matrix3x2 m, SwfLineStyle style, float half)
     {
         var points = new List<Vector2>(line.Length);
         foreach (var p in line)
         {
             var at = Vector2.Transform(p, m);
+            if (_grid != null) at = _grid.Move(at);
             if (points.Count == 0 || Vector2.DistanceSquared(points[^1], at) > 1e-6f) points.Add(at);
         }
         if (points.Count < 2) return;
@@ -417,7 +489,8 @@ public sealed class SwfRenderer(SwfLibrary library, Func<int, SwfBitmap?> bitmap
         DrawTimeline(library.Timeline(timelineId), frame, view, SwfColorTransform.Identity, 0, true, hidden);
 
     /// <summary>One character on its own.</summary>
-    public void Character(int id, Matrix3x2 view, SwfColorTransform? colour = null) => DrawCharacter(id, view, colour ?? SwfColorTransform.Identity, 0);
+    /// <param name="own">Its own placement within the view.</param>
+    public void Character(int id, Matrix3x2 view, SwfColorTransform? colour = null, Matrix3x2? own = null) => DrawCharacter(id, view, own ?? Matrix3x2.Identity, colour ?? SwfColorTransform.Identity, 0);
 
     private void DrawTimeline(List<SwfTag> timeline, int frame, Matrix3x2 m, SwfColorTransform cx, int depth, bool top, IReadOnlySet<int>? hidden)
     {
@@ -431,23 +504,30 @@ public sealed class SwfRenderer(SwfLibrary library, Func<int, SwfBitmap?> bitmap
             if (o.ClipDepth is { } clip)
             {
                 Scene.BeginMask();
-                DrawCharacter(o.CharacterId, om, SwfColorTransform.Identity, depth + 1);
+                DrawCharacter(o.CharacterId, om, o.Matrix.ToMatrix3x2(), SwfColorTransform.Identity, depth + 1);
                 Scene.EndMask();
                 masks.Push(clip);
                 continue;
             }
-            DrawCharacter(o.CharacterId, om, SwfColorTransform.Combine(cx, o.ColorTransform), depth + 1);
+            DrawCharacter(o.CharacterId, om, o.Matrix.ToMatrix3x2(), SwfColorTransform.Combine(cx, o.ColorTransform), depth + 1);
         }
         while (masks.Count > 0) { Scene.PopMask(); masks.Pop(); }
     }
 
-    private void DrawCharacter(int id, Matrix3x2 m, SwfColorTransform cx, int depth)
+    private void DrawCharacter(int id, Matrix3x2 m, Matrix3x2 own, SwfColorTransform cx, int depth)
     {
         if (depth > MaxDepth) return;
         if (library.Shape(id) is { } shape) { Scene.Shape(shape, m, cx, bitmaps); return; }
         if (!library.Characters.TryGetValue(id, out var tag)) return;
         switch (tag.Kind)
         {
+            case SwfTagCode.DefineSprite when library.Grids.TryGetValue(id, out var grid) && library.Bounds(id) is { } bounds:
+            {
+                var outer = Scene.Use(SwfScene.Grid.Of(grid, bounds, own, m));
+                DrawTimeline(tag.Children!, 0, m, cx, depth, false, null);
+                Scene.Use(outer);
+                break;
+            }
             case SwfTagCode.DefineSprite: DrawTimeline(tag.Children!, 0, m, cx, depth, false, null); break;
             case SwfTagCode.GfxDefineExternalImage or SwfTagCode.GfxDefineExternalImage2: if (bitmaps(id) is { } bmp) Scene.Bitmap(bmp, m, cx); break;
             case SwfTagCode.DefineEditText:

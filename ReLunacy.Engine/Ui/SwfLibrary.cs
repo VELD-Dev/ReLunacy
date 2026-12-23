@@ -25,6 +25,8 @@ public sealed class SwfLibrary
     /// <summary>Imported characters: id → (movie, name).</summary>
     public readonly Dictionary<int, (string Url, string Name)> Imports = [];
     public readonly Dictionary<int, SwfExternalImage> ExternalImages = [];
+    /// <summary>Sprites with a scaling grid: what lies outside the box keeps its size when the sprite is stretched.</summary>
+    public readonly Dictionary<int, SwfRect> Grids = [];
     private readonly Dictionary<int, SwfShape?> _shapes = [];
     private readonly Dictionary<int, SwfFont?> _fonts = [];
 
@@ -40,6 +42,7 @@ public sealed class SwfLibrary
         Exports.Clear();
         Imports.Clear();
         ExternalImages.Clear();
+        Grids.Clear();
         _shapes.Clear();
         _fonts.Clear();
         foreach (var (t, _) in Movie.AllTags())
@@ -61,6 +64,13 @@ public sealed class SwfLibrary
                     if (t.Kind == SwfTagCode.ImportAssets2) { r.U8(); r.U8(); }
                     int n = r.U16();
                     for (int i = 0; i < n; i++) { int cid = r.U16(); Imports[cid] = (url, r.CString()); }
+                    break;
+                }
+                case SwfTagCode.DefineScalingGrid:
+                {
+                    var r = new SwfReader(t.Body);
+                    int cid = r.U16();
+                    Grids[cid] = r.Rect();
                     break;
                 }
                 case SwfTagCode.GfxDefineExternalImage or SwfTagCode.GfxDefineExternalImage2:

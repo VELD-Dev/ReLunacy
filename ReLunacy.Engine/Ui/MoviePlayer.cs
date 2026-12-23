@@ -537,8 +537,11 @@ public sealed class MovieClip : DisplayNode
         AsFunction? type = Vm.Player.ClassOf(library, id);
         var proto = type?.Get(Vm, "prototype") as AsObject;
         if (proto != null) clip.Proto = proto;
-        if (with != null) foreach (string k in with.Keys().ToList()) clip.Set(Vm, k, with.Get(Vm, k));
+        // A size needs something to size: it waits for the first frame.
+        static bool Sizes(string k) => k is "_width" or "_height";
+        if (with != null) foreach (string k in with.Keys().Where(k => !Sizes(k)).ToList()) clip.Set(Vm, k, with.Get(Vm, k));
         clip.Enter();
+        if (with != null) foreach (string k in with.Keys().Where(Sizes).ToList()) clip.Set(Vm, k, with.Get(Vm, k));
         if (type != null)
         {
             clip.Define("constructor", type);
@@ -666,9 +669,30 @@ public sealed class MovieClip : DisplayNode
 
     internal void Load() { if (_loaded || Removed) return; _loaded = true; if (Get(Vm, "onLoad") is AsFunction f) Vm.CallSafely(f, this); }
 
+    /// <summary>Where the edited timeline stores this clip, while that is drawn rather than where it runs.</summary>
+    private Matrix3x2? _stored;
+
     public override void Draw(SwfScene scene, Matrix3x2 m, SwfColorTransform cx, MoviePlayer player)
     {
-        if (player.Editing is { } edit && ReferenceEquals(edit.Clip, this)) { DrawEdited(scene, m, player, edit); return; }
+        if (player.Editing is { } edit && ReferenceEquals(edit.Clip, this))
+        {
+            // Edited at its own proportions, so that its objects sit under their boxes.
+            var around = scene.Use(null);
+            DrawEdited(scene, m, player, edit);
+            scene.Use(around);
+            return;
+        }
+        if (Library.Grids.TryGetValue(CharacterId, out var grid) && LocalBounds() is { } bounds)
+        {
+            var outer = scene.Use(SwfScene.Grid.Of(grid, bounds, _stored ?? Matrix, m));
+            DrawContent(scene, m, cx, player);
+            scene.Use(outer);
+        }
+        else DrawContent(scene, m, cx, player);
+    }
+
+    private void DrawContent(SwfScene scene, Matrix3x2 m, SwfColorTransform cx, MoviePlayer player)
+    {
         if (Drawing != null) scene.Shape(Drawing.Shape, m, cx, _ => null);
         if (Image != null) scene.Bitmap(Image, m, cx);
         var masks = new Stack<int>();
@@ -732,8 +756,13 @@ public sealed class MovieClip : DisplayNode
             if (o != null && node is { Taken: true } && cx.MulA <= 0) cx = node.Color;
             void Paint(SwfColorTransform colour)
             {
-                if (node != null && (o == null || !edit.Changed.Contains(o.CharacterId))) node.Draw(scene, om, colour, player);
-                else new SwfRenderer(Library, id => player.Host.Bitmap(Library, id), player.Fonts, scene).Character(o!.CharacterId, om, colour);
+                if (node != null && (o == null || !edit.Changed.Contains(o.CharacterId)))
+                {
+                    if (node is MovieClip clip) clip._stored = o?.Matrix.ToMatrix3x2();
+                    node.Draw(scene, om, colour, player);
+                    if (node is MovieClip drawn) drawn._stored = null;
+                }
+                else new SwfRenderer(Library, id => player.Host.Bitmap(Library, id), player.Fonts, scene).Character(o!.CharacterId, om, colour, o.Matrix.ToMatrix3x2());
             }
             if (o != null && (node?.LocalBounds() ?? Library.Bounds(o.CharacterId)) is { } b) edit.Hits.Add(SwfHit.Of(o, b, om));
             if (o?.ClipDepth is { } clip)
