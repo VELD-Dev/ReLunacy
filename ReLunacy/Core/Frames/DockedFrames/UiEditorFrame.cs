@@ -39,6 +39,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
     private readonly Dictionary<string, byte[]> _added = new(StringComparer.OrdinalIgnoreCase);
     private bool _dirty;
     private string? _status;
+    private GameCacheNotice? _exportCache;
 
     private float _leftWidth = 290f, _rightWidth = 320f, _codeHeight = 320f;
 
@@ -576,6 +577,14 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         }
         ImGui.Separator();
         if (ImGui.Selectable(LM.Get("GUI_UiEditor_ExportModsScreen"), false, Row(ready))) Export(UiMovies.ModsScreen(_modGuid));
+        Tip("GUI_UiEditor_ExportModsScreenTip");
+        if (_exportCache != null)
+        {
+            ImGui.Separator();
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + 420);
+            _exportCache.Draw();
+            ImGui.PopTextWrapPos();
+        }
         ImGui.EndPopup();
     }
 
@@ -623,6 +632,9 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         {
             var files = patch.Export(_modFolder);
             _status = LM.Get("GUI_UiEditor_Exported", files.Count, _modFolder);
+            // The game's disk cache keeps a mod's old movie, whatever the date and size of the new one.
+            string written = Path.Combine(_modFolder, "mod.json");
+            _exportCache = GameCaches.Find(written).Count > 0 ? new GameCacheNotice(written) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or As2.AssembleException or As2Compiler.CompileException)
         {
