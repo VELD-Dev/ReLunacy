@@ -55,8 +55,11 @@ public sealed class SwfScene
         public bool Plain => Bitmap == null && Gradient == null;
     }
 
-    /// <param name="Quad">The edges are one four-cornered box.</param>
-    internal readonly record struct Command(Op Op, Vector2[] Edges, float MinX, float MinY, float MaxX, float MaxY, Paint? Paint, bool Quad = false);
+    /// <summary>What a fill's points are: edges filled even-odd, the edges of one four-cornered box, or triangles that are
+    /// painted once where they cover each other (a line's pieces).</summary>
+    internal enum Form { Edges, Quad, Triangles }
+
+    internal readonly record struct Command(Op Op, Vector2[] Edges, float MinX, float MinY, float MaxX, float MaxY, Paint? Paint, Form Form = Form.Edges);
 
     private readonly List<Command> _commands = [];
     internal IReadOnlyList<Command> Commands => _commands;
@@ -68,17 +71,17 @@ public sealed class SwfScene
     public void EndMask() => _commands.Add(new Command(Op.MaskEnd, [], 0, 0, 0, 0, null));
     public void PopMask() => _commands.Add(new Command(Op.MaskPop, [], 0, 0, 0, 0, null));
 
-    private void Fill(Vector2[] edges, Paint paint, bool quad = false)
+    private void Fill(Vector2[] edges, Paint paint, Form form = Form.Edges)
     {
-        if (edges.Length < 4 || paint.Plain && paint.Solid.W <= 0) return;
+        if (edges.Length < 3 || paint.Plain && paint.Solid.W <= 0) return;
         var min = new Vector2(float.MaxValue);
         var max = new Vector2(float.MinValue);
         foreach (var p in edges) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
         if (float.IsNaN(min.X + min.Y + max.X + max.Y)) return;
-        _commands.Add(new Command(Op.Fill, edges, min.X, min.Y, max.X, max.Y, paint, quad));
+        _commands.Add(new Command(Op.Fill, edges, min.X, min.Y, max.X, max.Y, paint, form));
     }
 
-    public void Rectangle(SwfRect r, Matrix3x2 m, Vector4 colour) => Fill(Quad(r.XMin, r.YMin, r.XMax, r.YMax, m), new Paint { Solid = colour }, true);
+    public void Rectangle(SwfRect r, Matrix3x2 m, Vector4 colour) => Fill(Quad(r.XMin, r.YMin, r.XMax, r.YMax, m), new Paint { Solid = colour }, Form.Quad);
 
     private static Vector2[] Quad(float x0, float y0, float x1, float y1, Matrix3x2 m)
     {
@@ -91,7 +94,7 @@ public sealed class SwfScene
     {
         var s = size ?? new Vector2(bmp.Width * 20, bmp.Height * 20);
         var pixels = Matrix3x2.CreateScale(s.X / bmp.Width, s.Y / bmp.Height) * m;
-        if (Matrix3x2.Invert(pixels, out var inverse)) Fill(Quad(0, 0, s.X, s.Y, m), new Paint { Bitmap = bmp, Inverse = inverse, Colour = cx }, true);
+        if (Matrix3x2.Invert(pixels, out var inverse)) Fill(Quad(0, 0, s.X, s.Y, m), new Paint { Bitmap = bmp, Inverse = inverse, Colour = cx }, Form.Quad);
     }
 
     public void Shape(SwfShape shape, Matrix3x2 m, SwfColorTransform cx, Func<int, SwfBitmap?> bitmaps)
@@ -106,20 +109,72 @@ public sealed class SwfScene
         foreach (var (style, lines) in shape.Strokes)
         {
             float half = MathF.Max(0.5f, style.Width * scale * 0.5f);
-            var paint = new Paint { Solid = cx.Apply(style.Color.ToVector()) };
-            foreach (var line in lines)
-                for (int i = 0; i + 1 < line.Length; i++)
-                {
-                    var a = Vector2.Transform(line[i], m);
-                    var b = Vector2.Transform(line[i + 1], m);
-                    var d = b - a;
-                    if (d.LengthSquared() < 1e-6f) continue;
-                    var ext = Vector2.Normalize(d) * half;
-                    var n = new Vector2(-ext.Y, ext.X);
-                    Vector2 p0 = a - ext + n, p1 = b + ext + n, p2 = b + ext - n, p3 = a - ext - n;
-                    Fill([p0, p1, p1, p2, p2, p3, p3, p0], paint, true);
-                }
+            var triangles = new List<Vector2>();
+            foreach (var line in lines) Stroke(triangles, line, m, style, half);
+            Fill([.. triangles], new Paint { Solid = cx.Apply(style.Color.ToVector()) }, Form.Triangles);
         }
+    }
+
+    private static void Stroke(List<Vector2> to, Vector2[] line, Matrix3x2 m, SwfLineStyle style, float half)
+    {
+        var points = new List<Vector2>(line.Length);
+        foreach (var p in line)
+        {
+            var at = Vector2.Transform(p, m);
+            if (points.Count == 0 || Vector2.DistanceSquared(points[^1], at) > 1e-6f) points.Add(at);
+        }
+        if (points.Count < 2) return;
+        bool closed = points.Count > 3 && Vector2.DistanceSquared(points[0], points[^1]) < 1e-4f;
+        // The angle a round end or corner is cut in, a quarter pixel off at most.
+        float step = 2 * MathF.Acos(1 - MathF.Min(0.25f / half, 1));
+        void Fan(Vector2 centre, Vector2 from, float angle)
+        {
+            int count = Math.Max(1, (int)MathF.Ceiling(MathF.Abs(angle) / step));
+            var last = from;
+            for (int i = 1; i <= count; i++)
+            {
+                var next = Vector2.TransformNormal(from, Matrix3x2.CreateRotation(angle * i / count));
+                to.Add(centre); to.Add(centre + last); to.Add(centre + next);
+                last = next;
+            }
+        }
+        void Corner(Vector2 at, Vector2 before, Vector2 after)
+        {
+            float turn = before.X * after.Y - before.Y * after.X, along = Vector2.Dot(before, after);
+            if (MathF.Abs(turn) < 1e-4f && along > 0) return;
+            // The outer side of the bend.
+            float side = turn > 0 ? -half : half;
+            Vector2 a = new Vector2(-before.Y, before.X) * side, b = new Vector2(-after.Y, after.X) * side;
+            if (style.Join == SwfLineJoin.Round) { Fan(at, a, MathF.Atan2(turn, along)); return; }
+            to.Add(at); to.Add(at + a); to.Add(at + b);
+            float reach = MathF.Sqrt(MathF.Max(0, (1 + along) / 2));
+            if (style.Join != SwfLineJoin.Miter || reach * MathF.Max(1, style.MiterLimit) < 1) return;
+            var tip = Vector2.Normalize(a + b) * (half / reach);
+            to.Add(at + a); to.Add(at + tip); to.Add(at + b);
+        }
+        void End(Vector2 at, Vector2 outward, SwfLineCap cap)
+        {
+            var n = new Vector2(-outward.Y, outward.X) * half;
+            if (cap == SwfLineCap.Round) Fan(at, n, -MathF.PI);
+            else if (cap == SwfLineCap.Square) Box(at, at + outward * half, n);
+        }
+        void Box(Vector2 a, Vector2 b, Vector2 n)
+        {
+            to.Add(a + n); to.Add(b + n); to.Add(b - n);
+            to.Add(a + n); to.Add(b - n); to.Add(a - n);
+        }
+        Vector2 first = default, before = default;
+        for (int i = 0; i + 1 < points.Count; i++)
+        {
+            var d = Vector2.Normalize(points[i + 1] - points[i]);
+            Box(points[i], points[i + 1], new Vector2(-d.Y, d.X) * half);
+            if (i == 0) first = d;
+            else Corner(points[i], before, d);
+            before = d;
+        }
+        if (closed) { Corner(points[0], before, first); return; }
+        End(points[0], -first, style.StartCap);
+        End(points[^1], before, style.EndCap);
     }
 
     public void Text(SwfTextLayout layout, Matrix3x2 m, SwfColorTransform cx, Vector4? colour = null)
@@ -224,6 +279,7 @@ public sealed class SwfScene
         Array.Fill(rgba, background with { X = background.X * background.W, Y = background.Y * background.W, Z = background.Z * background.W });
         var cover = new float[w];
         var xs = new List<float>();
+        var spans = new List<(float From, float To)>();
         // Masks in force, each already multiplied by the one around it.
         var masks = new Stack<float[]>();
         var making = new Stack<float[]>();
@@ -249,7 +305,7 @@ public sealed class SwfScene
             var paint = c.Paint!;
             for (int y = y0; y <= y1; y++)
             {
-                if (!Coverage(c.Edges, y, x0, x1, cover, xs)) continue;
+                if (!(c.Form == Form.Triangles ? Pieces(c.Edges, y, x0, x1, cover, spans) : Coverage(c.Edges, y, x0, x1, cover, xs))) continue;
                 int row = (y - top) * w;
                 for (int x = x0; x <= x1; x++)
                 {
@@ -278,9 +334,57 @@ public sealed class SwfScene
         }
     }
 
+    /// <summary>What triangles cover of a row together.</summary>
+    private static bool Pieces(Vector2[] points, int y, int x0, int x1, float[] cover, List<(float From, float To)> spans)
+    {
+        bool any = false;
+        for (int s = 0; s < Sub; s++)
+        {
+            float sy = y + (s + 0.5f) / Sub;
+            spans.Clear();
+            for (int i = 0; i + 2 < points.Length; i += 3)
+            {
+                float from = float.MaxValue, to = float.MinValue;
+                for (int k = 0; k < 3; k++)
+                {
+                    Vector2 a = points[i + k], b = points[i + (k + 1) % 3];
+                    if (a.Y <= sy == b.Y <= sy) continue;
+                    float x = a.X + (sy - a.Y) / (b.Y - a.Y) * (b.X - a.X);
+                    from = MathF.Min(from, x);
+                    to = MathF.Max(to, x);
+                }
+                if (to > from) spans.Add((from, to));
+            }
+            if (spans.Count == 0) continue;
+            spans.Sort();
+            var (start, end) = spans[0];
+            foreach (var (from, to) in spans)
+            {
+                if (from > end) { any |= Cover(start, end, x0, x1, cover); (start, end) = (from, to); }
+                else end = MathF.Max(end, to);
+            }
+            any |= Cover(start, end, x0, x1, cover);
+        }
+        return any;
+    }
+
+    private const int Sub = 4;
+
+    private static bool Cover(float from, float to, int x0, int x1, float[] cover)
+    {
+        float xa = MathF.Max(from, x0), xb = MathF.Min(to, x1 + 1);
+        if (xb <= xa) return false;
+        int pa = (int)xa, pb = Math.Min((int)xb, x1);
+        for (int px = pa; px <= pb; px++)
+        {
+            float c = MathF.Min(xb, px + 1) - MathF.Max(xa, px);
+            if (c > 0) cover[px] += c / Sub;
+        }
+        return true;
+    }
+
     private static bool Coverage(Vector2[] edges, int y, int x0, int x1, float[] cover, List<float> xs)
     {
-        const int Sub = 4;
         bool any = false;
         for (int s = 0; s < Sub; s++)
         {
@@ -295,18 +399,7 @@ public sealed class SwfScene
             }
             if (xs.Count < 2) continue;
             xs.Sort();
-            for (int i = 0; i + 1 < xs.Count; i += 2)
-            {
-                float xa = MathF.Max(xs[i], x0), xb = MathF.Min(xs[i + 1], x1 + 1);
-                if (xb <= xa) continue;
-                any = true;
-                int pa = (int)xa, pb = Math.Min((int)xb, x1);
-                for (int px = pa; px <= pb; px++)
-                {
-                    float c = MathF.Min(xb, px + 1) - MathF.Max(xa, px);
-                    if (c > 0) cover[px] += c / Sub;
-                }
-            }
+            for (int i = 0; i + 1 < xs.Count; i += 2) any |= Cover(xs[i], xs[i + 1], x0, x1, cover);
         }
         return any;
     }

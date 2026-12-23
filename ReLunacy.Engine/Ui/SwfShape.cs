@@ -16,10 +16,28 @@ public sealed class SwfFillStyle
     public float Focal;
 }
 
+public enum SwfLineCap { Round, None, Square }
+public enum SwfLineJoin { Round, Bevel, Miter }
+
 public sealed class SwfLineStyle
 {
     public int Width;
     public SwfColor Color;
+    public SwfLineCap StartCap, EndCap;
+    public SwfLineJoin Join;
+    /// <summary>How far a mitred corner reaches, in half widths, before it is cut flat.</summary>
+    public float MiterLimit = 3;
+
+    /// <summary>DefineShape4's two flag bytes, and the miter limit that follows for mitred corners.</summary>
+    internal bool ReadEnds(SwfReader r)
+    {
+        byte a = r.U8(), b = r.U8();
+        StartCap = (SwfLineCap)Math.Min(a >> 6, 2);
+        EndCap = (SwfLineCap)Math.Min(b & 3, 2);
+        Join = (SwfLineJoin)Math.Min(a >> 4 & 3, 2);
+        if (Join == SwfLineJoin.Miter) MiterLimit = r.U16() / 256f;
+        return (a & 0x08) != 0;
+    }
 }
 
 /// <summary>A shape flattened for drawing: per fill style, the edges bounding it (curves cut into lines, in twips),
@@ -64,11 +82,10 @@ public sealed class SwfShape
             int w = r.U16();
             r.U16();
             if (!two) { var c = r.Rgba(); r.Rgba(); lines.Add(new SwfLineStyle { Width = w, Color = c }); continue; }
-            byte a = r.U8();
-            r.U8();
-            if ((a >> 4 & 3) == 2) r.U16();
-            if ((a & 0x08) != 0) { var f = ReadFill(r, 3, morph: true); lines.Add(new SwfLineStyle { Width = w, Color = f.Kind == SwfFillKind.Solid ? f.Color : f.Stops.FirstOrDefault().Color }); }
-            else { var c = r.Rgba(); r.Rgba(); lines.Add(new SwfLineStyle { Width = w, Color = c }); }
+            var line = new SwfLineStyle { Width = w };
+            if (line.ReadEnds(r)) { var f = ReadFill(r, 3, morph: true); line.Color = f.Kind == SwfFillKind.Solid ? f.Color : f.Stops.FirstOrDefault().Color; }
+            else { line.Color = r.Rgba(); r.Rgba(); }
+            lines.Add(line);
         }
         ReadRecords(r, shape, 3, fills, lines, morph: true);
         return shape;
@@ -139,11 +156,10 @@ public sealed class SwfShape
         {
             int w = r.U16();
             if (version < 4) { list.Add(new SwfLineStyle { Width = w, Color = version >= 3 ? r.Rgba() : r.Rgb() }); continue; }
-            byte a = r.U8();
-            r.U8();
-            if ((a >> 4 & 3) == 2) r.U16();
-            if ((a & 0x08) != 0) { var f = ReadFill(r, 4, morph: false); list.Add(new SwfLineStyle { Width = w, Color = f.Kind == SwfFillKind.Solid ? f.Color : f.Stops.FirstOrDefault().Color }); }
-            else list.Add(new SwfLineStyle { Width = w, Color = r.Rgba() });
+            var line = new SwfLineStyle { Width = w };
+            if (line.ReadEnds(r)) { var f = ReadFill(r, 4, morph: false); line.Color = f.Kind == SwfFillKind.Solid ? f.Color : f.Stops.FirstOrDefault().Color; }
+            else line.Color = r.Rgba();
+            list.Add(line);
         }
         return list;
     }

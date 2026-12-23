@@ -9,8 +9,8 @@ namespace ReLunacy.Engine.Ui;
 
 /// <summary>
 /// Draws a <see cref="SwfScene"/> on the graphics card, multisampled. A fill's outline is a fan of triangles that flip the
-/// lowest stencil bit, which leaves it set where the even-odd rule fills; a box over it then paints there. The other stencil
-/// bits are the masks in force.
+/// lowest stencil bit, which leaves it set where the even-odd rule fills; a box over it then paints there. A line's pieces set
+/// the bit instead, so that where they overlap is painted once. The other stencil bits are the masks in force.
 /// </summary>
 public sealed class SwfGpuRenderer : IDisposable
 {
@@ -22,9 +22,9 @@ public sealed class SwfGpuRenderer : IDisposable
         public float Kind;
     }
 
-    /// <summary>Flip draws outlines; the others test the masks. Cover paints where the outline filled, Quad all it covers,
+    /// <summary>Flip draws outlines and Mark a line's pieces; the others test the masks. Cover paints where the outline filled, Quad all it covers,
     /// CoverMask and QuadMask set a mask's bit instead, ClearFill and ClearMask take a bit back.</summary>
-    private enum Pass { Flip, Cover, Quad, CoverMask, QuadMask, ClearFill, ClearMask }
+    private enum Pass { Flip, Mark, Cover, Quad, CoverMask, QuadMask, ClearFill, ClearMask }
 
     private readonly record struct State(Pass Pass, byte Active, byte Building);
 
@@ -250,7 +250,7 @@ public sealed class SwfGpuRenderer : IDisposable
             if (mask && building == 0) continue;
             if (c.MaxX <= 0 || c.MaxY <= 0 || c.MinX >= width || c.MinY >= height) continue;
             var texture = mask ? _white.Set : TextureOf(c.Paint!);
-            if (c.Quad)
+            if (c.Form == SwfScene.Form.Quad)
             {
                 Flush(Now(Pass.Cover));
                 int start = _count;
@@ -283,6 +283,7 @@ public sealed class SwfGpuRenderer : IDisposable
         int start = _count;
         foreach (var c in _pending)
         {
+            if (c.Form == SwfScene.Form.Triangles) continue;
             var anchor = c.Edges[0];
             for (int i = 0; i + 1 < c.Edges.Length; i += 2)
             {
@@ -291,6 +292,11 @@ public sealed class SwfGpuRenderer : IDisposable
             }
         }
         Add(new State(Pass.Flip, 0, 0), _white.Set, start);
+        start = _count;
+        foreach (var c in _pending)
+            if (c.Form == SwfScene.Form.Triangles)
+                foreach (var p in c.Edges) Push(p, null);
+        Add(new State(Pass.Mark, 0, 0), _white.Set, start);
         start = _count;
         foreach (var c in _pending)
             Box(Vector2.Max(new Vector2(c.MinX - 1, c.MinY - 1), Vector2.Zero), Vector2.Min(new Vector2(c.MaxX + 1, c.MaxY + 1), _size), mask ? null : c.Paint);
@@ -389,6 +395,7 @@ public sealed class SwfGpuRenderer : IDisposable
         (ComparisonKind Compare, StencilOperation Pass, StencilOperation Fail, byte Test, byte Write, byte Reference) s = state.Pass switch
         {
             Pass.Flip => (ComparisonKind.Always, StencilOperation.Invert, StencilOperation.Keep, 0xFF, fill, 0),
+            Pass.Mark => (ComparisonKind.Always, StencilOperation.Replace, StencilOperation.Keep, 0xFF, fill, fill),
             Pass.Cover => (ComparisonKind.Equal, StencilOperation.Zero, StencilOperation.Zero, (byte)(active | fill), fill, (byte)(active | fill)),
             Pass.Quad => (ComparisonKind.Equal, StencilOperation.Keep, StencilOperation.Keep, active, 0, active),
             Pass.CoverMask => (ComparisonKind.Equal, StencilOperation.Replace, StencilOperation.Keep, (byte)(active | fill), bit, (byte)(active | fill | bit)),
