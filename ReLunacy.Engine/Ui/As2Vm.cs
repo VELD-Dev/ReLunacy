@@ -621,7 +621,7 @@ public sealed partial class As2Vm
         void Push(object? v) => stack.Add(v);
         object?[] PopArgs()
         {
-            int n = Math.Clamp(Int(Pop()), 0, 255);
+            int n = Math.Clamp(Int(Pop()), 0, stack.Count);
             var args = new object?[n];
             for (int i = 0; i < n; i++) args[i] = Pop();
             return args;
