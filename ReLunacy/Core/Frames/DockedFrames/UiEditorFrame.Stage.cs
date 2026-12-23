@@ -89,6 +89,7 @@ public sealed partial class UiEditorFrame
     private MoviePlayer MakePlayer()
     {
         _previewStale = false;
+        _trailer = false;
         _host!.Restart();
         _model.Restart();
         string name = _overRef?.Name ?? _movieName;
@@ -159,6 +160,8 @@ public sealed partial class UiEditorFrame
         _player = _next;
         _next = null;
         CheckMove();
+        if (_playDue is { } due && _player.Find(due.Path) is { } comes) { _player.Play(comes, due.Entrance); _playing = true; }
+        _playDue = null;
         _changed.Clear();
         _player.RefreshImage(GameMovieHost.ModelImage);
         _live = live != null ? _player.Find(live) : null;
@@ -167,10 +170,14 @@ public sealed partial class UiEditorFrame
 
     private readonly UiModelRenderer _model = new();
 
-    /// <summary>FSCommands the game answers with pictures.</summary>
+    private bool _trailer;
+
+    /// <summary>FSCommands the game answers.</summary>
     private bool GameCommand(string name, string args)
     {
         if (Game != GameId.ACrackInTime) return false;
+        // Left alone, the title fades out for a trailer, and is started again after it.
+        if (name.Equals("playMovie", StringComparison.OrdinalIgnoreCase) && args == "MOL_TEASE_FMV") return _trailer = true;
         if (!name.Equals("setDynamicImage", StringComparison.OrdinalIgnoreCase)) return _model.Command(name, args);
         if (!int.TryParse(args, out int record)) return false;
         _host!.SetDynamicImage(record);
@@ -502,6 +509,11 @@ public sealed partial class UiEditorFrame
         CatchUp();
         // Its timelines are out of step with the movie once objects came or went.
         if (_playing && _next == null && (_preview || !_previewStale) && _player != null && _player.Advance(deltaTime)) _redraw = true;
+        if (_trailer)
+        {
+            StartPreview();
+            if (!_preview) _clip = _player!.Instance(_timeline);
+        }
         if (_preview || OnStage() != null) UpdateModel(_playing ? deltaTime : 0);
         SizeImage(Math.Max(1, (int)size.X), Math.Max(1, (int)size.Y));
 

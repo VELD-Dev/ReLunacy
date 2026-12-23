@@ -715,7 +715,11 @@ public sealed class MovieClip : DisplayNode
                 mask.Draw(scene, mask.GlobalMatrix() * player.View, SwfColorTransform.Identity, player);
                 scene.EndMask();
             }
-            c.Draw(scene, c.Matrix * m, SwfColorTransform.Combine(cx, c.Color), player);
+            // What a mod's scripts put among the game's own is part of its movie.
+            bool bright = player.Editing is { Bright: false } edit && ReferenceEquals(edit.Clip, player.Own) && player.IsOver && player.Places(c);
+            if (bright) player.Editing!.Bright = true;
+            c.Draw(scene, c.Matrix * m, SwfColorTransform.Combine(bright ? MoviePlayer.Undim(cx) : cx, c.Color), player);
+            if (bright) player.Editing!.Bright = false;
             if (mask is { Removed: false }) scene.PopMask();
         }
         while (masks.Count > 0) { scene.PopMask(); masks.Pop(); }
@@ -799,7 +803,7 @@ public sealed class MovieEdit
     /// <summary>Characters changed since the movie started: drawn as stored, the running copies being old.</summary>
     public required IReadOnlySet<int> Changed { get; init; }
     public List<SwfHit> Hits { get; } = [];
-    internal bool Drawn;
+    internal bool Drawn, Bright;
 }
 
 /// <summary>
@@ -895,6 +899,33 @@ public sealed class MoviePlayer
         if (node.Source != null && Owns(node.Source)) return true;
         bool By(ScriptWrite w) { int at = w.Tween ? 1 : 0; return at < w.Stack.Length && w.Stack[at].Script is { } tag && _ownTags.Contains(tag); }
         return node.Made is { } made && By(made) || node.Writes.Where(w => w.Key is "_x" or "_y").Any(w => w.Value.Any(By));
+    }
+
+    /// <summary>What the edited movie's scripts put among the game's own objects, the front one first.</summary>
+    public List<DisplayNode> Added()
+    {
+        var added = new List<DisplayNode>();
+        void In(MovieClip clip)
+        {
+            foreach (var c in clip.Children.Values.Reverse())
+            {
+                if (ReferenceEquals(c, Own)) continue;
+                if (Places(c)) added.Add(c); else if (c is MovieClip inner) In(inner);
+            }
+        }
+        if (IsOver) In(Root);
+        return added;
+    }
+
+    /// <summary>Plays an object's entrance again, from where it stands once in.</summary>
+    public void Play(DisplayNode node, Entrance entrance)
+    {
+        foreach (var t in _tweens.Where(t => ReferenceEquals(t.Object, node)).ToList()) { _tweens.Remove(t); node.Set(Vm, t.Property, t.To); }
+        void Tween(string property, double from, double to) => Command("CreateTween", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"easeOut:expo:{from}:{to}:{entrance.Seconds}:0:{node.Path}.{property}"));
+        double At(string property) => Vm.Number(node.Get(Vm, property));
+        if (entrance.X != 0) Tween("_x", At("_x") + entrance.X, At("_x"));
+        if (entrance.Y != 0) Tween("_y", At("_y") + entrance.Y, At("_y"));
+        if (entrance.Fade) Tween("_alpha", 0, At("_alpha"));
     }
 
     /// <summary>Runs class definitions and the first frame.</summary>
@@ -1226,7 +1257,14 @@ public sealed class MoviePlayer
     }
 
     internal MovieEdit? Editing;
-    private static readonly SwfColorTransform Dimmed = SwfColorTransform.Identity with { MulR = 90, MulG = 90, MulB = 90 };
+    private const int Dim = 90;
+    private static readonly SwfColorTransform Dimmed = SwfColorTransform.Identity with { MulR = Dim, MulG = Dim, MulB = Dim };
+
+    internal static SwfColorTransform Undim(SwfColorTransform cx)
+    {
+        static int Full(int v) => v * 256 / Dim;
+        return cx with { MulR = Full(cx.MulR), MulG = Full(cx.MulG), MulB = Full(cx.MulB), AddR = Full(cx.AddR), AddG = Full(cx.AddG), AddB = Full(cx.AddB) };
+    }
 
     /// <summary>Draws the movie with one clip as its timeline stores it, and what is around it dimmed.</summary>
     public void Draw(SwfScene scene, Matrix3x2 view, MovieEdit edit)

@@ -113,6 +113,82 @@ public sealed partial class UiEditorFrame
         Tip("GUI_UiEditor_AlikeTip");
     }
 
+    private (DisplayNode Node, As2Placement.Opening? Opening)? _opening;
+    private Entrance? _entrance;
+    /// <summary>Played once the changed movie runs.</summary>
+    private (string Path, Entrance Entrance)? _playDue;
+
+    private static readonly (string Key, int X, int Y)[] Ways =
+        [("GUI_UiEditor_FromPlace", 0, 0), ("GUI_UiEditor_FromLeft", -1, 0), ("GUI_UiEditor_FromRight", 1, 0), ("GUI_UiEditor_FromTop", 0, -1), ("GUI_UiEditor_FromBottom", 0, 1)];
+
+    /// <summary>How an object a script makes comes in.</summary>
+    private void DrawEntrance(DisplayNode node)
+    {
+        if (_opening is not { } known || !ReferenceEquals(known.Node, node))
+        {
+            if (Restarting) return;
+            _opening = known = (node, As2Placement.FindEntrance(_player!, node));
+            _entrance = known.Opening?.Entrance;
+        }
+        if (known.Opening is not { } opening) return;
+        ImGui.SeparatorText(LM.Get("GUI_UiEditor_Entrance"));
+        if (opening.Animated)
+        {
+            ImGui.TextDisabled(LM.Get("GUI_UiEditor_EntranceScripted"));
+            if (_scripts.Find(x => ReferenceEquals(x.Tag, opening.Script)) is { } script && ImGui.SmallButton(ImGuiPlus.Label(Icons.Code, $"{LM.Get("GUI_UiEditor_PlaceLine", script.Title, opening.Line)}##entrance"))) { _pcode = false; OpenScript(script, opening.Line); }
+            return;
+        }
+        var e = _entrance;
+        int way = e == null ? -1 : Array.FindIndex(Ways, w => w.X == Math.Sign(e.X) && w.Y == Math.Sign(e.Y));
+        bool done = false;
+        if (ImGui.BeginCombo(LM.Get("GUI_UiEditor_EntranceFrom"), way >= 0 ? LM.Get(Ways[way].Key) : LM.Get(e == null ? "GUI_UiEditor_EntranceNone" : "GUI_UiEditor_EntranceOther")))
+        {
+            if (ImGui.Selectable(LM.Get("GUI_UiEditor_EntranceNone"), e == null)) (_entrance, done) = (null, true);
+            for (int i = 0; i < Ways.Length; i++)
+            {
+                if (!ImGui.Selectable(LM.Get(Ways[i].Key), i == way)) continue;
+                double far = e == null || e is { X: 0, Y: 0 } ? 200 : Math.Max(Math.Abs(e.X), Math.Abs(e.Y));
+                (_entrance, done) = (new Entrance(Ways[i].X * far, Ways[i].Y * far, e?.Fade != false || Ways[i] is { X: 0, Y: 0 }, e?.Seconds ?? 0.4), true);
+            }
+            ImGui.EndCombo();
+        }
+        if (_entrance is { } now)
+        {
+            if (now.X != 0 || now.Y != 0)
+            {
+                float far = (float)Math.Max(Math.Abs(now.X), Math.Abs(now.Y));
+                if (ImGui.DragFloat(LM.Get("GUI_UiEditor_EntranceDistance"), ref far, 2, 1, 2000, "%.0f")) _entrance = now = now with { X = Math.Sign(now.X) * Math.Round(Math.Max(1, far)), Y = Math.Sign(now.Y) * Math.Round(Math.Max(1, far)) };
+                done |= ImGui.IsItemDeactivatedAfterEdit();
+                bool fade = now.Fade;
+                if (ImGui.Checkbox(LM.Get("GUI_UiEditor_EntranceFade"), ref fade)) (_entrance, done) = (now = now with { Fade = fade }, true);
+            }
+            float seconds = (float)now.Seconds;
+            if (ImGui.DragFloat(LM.Get("GUI_UiEditor_EntranceSeconds"), ref seconds, 0.01f, 0.05f, 10, "%.2f")) _entrance = now = now with { Seconds = Math.Round(Math.Clamp(seconds, 0.05, 10), 2) };
+            done |= ImGui.IsItemDeactivatedAfterEdit();
+            if (ImGui.Button(ImGuiPlus.Label(Icons.Play, LM.Get("GUI_UiEditor_EntrancePlay")))) { _player!.Play(node, now); _playing = true; }
+        }
+        if (opening.Others > 0) ImGui.TextDisabled(LM.Get("GUI_UiEditor_EntranceAlike", opening.Others));
+        if (done && _entrance != opening.Entrance) SetEntrance(node, opening);
+    }
+
+    private void SetEntrance(DisplayNode node, As2Placement.Opening opening)
+    {
+        var wanted = _entrance;
+        _opening = null;
+        if (_scripts.Find(x => ReferenceEquals(x.Tag, opening.Script) && (_drafts.ContainsKey(DraftKey(x, true)) || _drafts.ContainsKey(DraftKey(x, false)))) is { } draft) { _status = LM.Get("GUI_UiEditor_DraftFirst", draft.Title); return; }
+        (SwfTag Script, byte[] Body)? change;
+        try { change = As2Placement.SetEntrance(_player!, node, wanted); }
+        catch (Exception e) when (e is As2Compiler.CompileException or As2.AssembleException or InvalidOperationException or ArgumentException or FormatException or OverflowException) { _status = e.Message; return; }
+        if (change is not { } edit) { _status = LM.Get("GUI_UiEditor_NoLine"); return; }
+        Before(LM.Get("GUI_UiEditor_UndoEntrance"));
+        edit.Script.Body = edit.Body;
+        _status = null;
+        ListScripts(false);
+        Changed();
+        _playDue = wanted == null ? null : (node.Path, wanted);
+        Reload();
+    }
+
     private void DrawLive(DisplayNode node)
     {
         ImGui.SeparatorText(node.Name.Length > 0 ? node.Name : node is CharacterNode c ? c.Library.Describe(c.CharacterId) : "_root");
@@ -143,14 +219,16 @@ public sealed partial class UiEditorFrame
                 _redraw = true;
             }
             ImGui.Checkbox(LM.Get("GUI_UiEditor_Visible"), ref node.Visible);
+            Tip("GUI_UiEditor_LiveTextTip");
             if (ImGui.IsItemEdited()) _redraw = true;
+            if (ours && scripted) DrawEntrance(node);
             ImGui.EndDisabled();
         }
         if (node is TextField text)
         {
             string value = text.Text;
             if (ImGui.InputTextMultiline("##live_text", ref value, 4096, new Vector2(-1, 60))) { text.Text = value; _redraw = true; }
-            Tip("GUI_UiEditor_LiveTextTip");
+            ImGui.TextDisabled(LM.Get("GUI_UiEditor_LiveTextTip"));
         }
         if (node is MovieClip { MissingImage: { } missing }) ImGui.TextWrapped(LM.Get("GUI_UiEditor_MissingImage", missing));
         if (node.Name.Length > 0 && ImGui.Button(ImGuiPlus.Label(Icons.Search, LM.Get("GUI_UiEditor_FindInScripts")))) FindInScripts(node.Name);

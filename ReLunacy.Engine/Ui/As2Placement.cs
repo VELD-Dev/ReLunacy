@@ -9,7 +9,7 @@ namespace ReLunacy.Engine.Ui;
 /// in as a function's parameter is changed where the function is called. With nothing setting it, a line goes in after
 /// the one that made the object.
 /// </summary>
-public static class As2Placement
+public static partial class As2Placement
 {
     /// <param name="Script">The script, and the action in it the change is made at.</param>
     /// <param name="Others">Other objects on the stage the same line places.</param>

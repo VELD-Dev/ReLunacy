@@ -42,6 +42,11 @@ public sealed partial class UiEditorFrame
         if (_preview)
         {
             if (_player == null) return;
+            if (_player.IsOver)
+            {
+                DrawAdded();
+                ImGui.SeparatorText(_overRef?.Name ?? "");
+            }
             bool open = ImGui.TreeNodeEx($"{Icons.Home}  _root##live_root", ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.OpenOnArrow | (ReferenceEquals(_live, _player.Root) ? ImGuiTreeNodeFlags.Selected : 0));
             if (ImGui.IsItemClicked()) _live = _player.Root;
             if (!open) return;
@@ -53,10 +58,21 @@ public sealed partial class UiEditorFrame
             // In front of the timeline's own.
             var attached = OnStage()?.Children.Values.Where(c => c.Source == null).Reverse().ToList() ?? [];
             foreach (var node in attached) LiveNode(node);
-            if (Objects.Count == 0 && attached.Count == 0) ImGui.TextDisabled(LM.Get("GUI_UiEditor_EmptyFrame"));
             foreach (var o in Objects.Values.Reverse().ToList()) PlacedNode(o, true, 0);
+            if (_timeline == 0 && OnStage() != null && _player!.IsOver) DrawAdded(Objects.Count + attached.Count > 0);
+            else if (Objects.Count == 0 && attached.Count == 0) ImGui.TextDisabled(LM.Get("GUI_UiEditor_EmptyFrame"));
         }
         _revealTree = false;
+    }
+
+    /// <summary>What a mod's movie shows: its own clip's objects in Preview, and what its scripts put among the game's.</summary>
+    private void DrawAdded(bool others = false)
+    {
+        ImGui.SeparatorText(LM.Get("GUI_UiEditor_AddedBy", _movieName));
+        var added = _player!.Added();
+        if (_preview) added.InsertRange(0, _player.Own.Children.Values.Reverse());
+        foreach (var node in added) LiveNode(node);
+        if (added.Count == 0 && !others) ImGui.TextWrapped(LM.Get(_preview ? "GUI_UiEditor_AddedNone" : "GUI_UiEditor_AddedNoneEdit"));
     }
 
     private bool Holds(DisplayNode node)

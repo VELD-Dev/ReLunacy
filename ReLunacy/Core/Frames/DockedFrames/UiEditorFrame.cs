@@ -195,10 +195,17 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
     {
         _project = project;
         var mod = project?.UiMod;
+        bool save = _saveWhenOpen && project != null;
+        var (guid, folder, screen) = (_modGuid, _modFolder, _screens.GetValueOrDefault(_movieName));
         _modGuid = mod?.Guid ?? "";
         _modFolder = mod?.Folder ?? "";
         _screens = mod?.Screens ?? [];
-        bool save = _saveWhenOpen && project != null;
+        // The movie on screen goes in with its screen, and its mod when the project has none.
+        if (save && _movieRef == null)
+        {
+            if (screen != null) _screens[_movieName] = screen;
+            if (_modGuid.Length == 0) (_modGuid, _modFolder) = (guid, folder);
+        }
         _saveWhenOpen = false;
         if (save) Save();
         else if (!Unsaved && _movieRef is { } movie) OpenGame(movie);
@@ -416,7 +423,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         if (ImGuiPlus.IconButton(Icons.FolderOpen, "ui_open") && Pick.File("swf,gfx") is { } path) Ask(() => OpenFile(path));
         Tip("GUI_UiEditor_OpenFile");
         ImGui.SameLine();
-        ImGui.BeginDisabled(_movie == null || !Unsaved);
+        ImGui.BeginDisabled(_movie == null || !Savable);
         if (ImGuiPlus.IconButton(Icons.Save, "ui_save")) Save();
         ImGui.EndDisabled();
         Tip("GUI_UiEditor_SaveProject");
@@ -441,12 +448,28 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         ImGui.SameLine();
         if (ImGui.Button(ImGuiPlus.Label(Icons.Upload, LM.Get("GUI_UiEditor_Export")))) ImGui.OpenPopup("##ui_export");
         DrawExportPopup();
+        DrawSaved();
         if (_status != null)
         {
-            ImGui.SameLine();
+            ImGui.SameLine(0, 16);
             ImGui.TextDisabled(_status);
         }
         DrawDiscardPopup();
+    }
+
+    /// <summary>A movie from a file is kept once it is in the project.</summary>
+    private bool Savable => Unsaved || _movieRef == null && _moviePath != null;
+
+    /// <summary>Whether the movie on screen is kept, and where.</summary>
+    private void DrawSaved()
+    {
+        if (_movie == null) return;
+        bool own = _movieRef == null && _project?.UiFile(_movieName) != null;
+        string? key = Unsaved ? "GUI_UiEditor_StateUnsaved" : _moviePath != null ? own ? "GUI_UiEditor_StateOther" : "GUI_UiEditor_StateFile" : own ? "GUI_UiEditor_StateSaved" : null;
+        if (key == null) return;
+        ImGui.SameLine(0, 16);
+        if (Savable) ImGui.TextColored(new Vector4(1, 0.8f, 0.35f, 1), LM.Get(key)); else ImGui.TextDisabled(LM.Get(key, _project!.Name));
+        Tip("GUI_UiEditor_StateTip");
     }
 
     private Action? _discard;
@@ -600,7 +623,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
     /// new one as a file of the project's own. With no project open, a new one is offered first.</summary>
     public bool Save()
     {
-        if (_movie == null || !Unsaved) return true;
+        if (_movie == null || !Savable) return true;
         if (ProjectSession.Current is not { } project)
         {
             _saveWhenOpen = true;
@@ -616,7 +639,7 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
                 SaveMod();
                 _moviePath = null;
                 _dirty = false;
-                _status = LM.Get("GUI_UiEditor_SavedOwn", _movieName, project.Name);
+                _status = null;
                 return true;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status = e.Message; return false; }
