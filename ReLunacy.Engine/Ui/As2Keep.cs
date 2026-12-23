@@ -3,124 +3,135 @@ using System.Text.RegularExpressions;
 namespace ReLunacy.Engine.Ui;
 
 /// <summary>Carries a change made to a script's code over to its source as written, comments and layout included.</summary>
-public static class As2Keep
+public static partial class As2Keep
 {
+    private enum K { Word, Number, Text, Sign }
+    private readonly record struct Tok(K Kind, string Text, double Value, int Start, int End);
+
+    private static List<Tok> Read(string s)
+    {
+        var list = new List<Tok>();
+        foreach (Match m in Lexer().Matches(s))
+        {
+            if (m.Groups["skip"].Success) continue;
+            var kind = m.Groups["word"].Success ? K.Word : m.Groups["num"].Success ? K.Number : m.Groups["text"].Success ? K.Text : K.Sign;
+            double value = kind != K.Number ? 0 : m.Value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? Convert.ToInt64(m.Value[2..], 16)
+                : double.TryParse(m.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : double.NaN;
+            // Either quote says the same.
+            list.Add(new Tok(kind, kind == K.Text ? m.Value[1..^1].Replace("\\'", "'").Replace("\\\"", "\"") : m.Value, value, m.Index, m.Index + m.Length));
+        }
+        return list;
+    }
+
+    [GeneratedRegex("""(?<skip>\s+|//[^\n]*|/\*.*?\*/)|(?<text>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(?<num>0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|(?<word>[A-Za-z_$][\w$]*)|(?<sign>>>>=|===|!==|>>>|<<=|>>=|&&|\|\||[-+*/%&|^=!<>]=|\+\+|--|<<|>>|.)""", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
+    private static partial Regex Lexer();
+
+    private static bool Unnamed(Tok t) => t.Kind == K.Word && t.Text.Length > 3 && t.Text.StartsWith("loc", StringComparison.Ordinal) && t.Text[3..].All(char.IsAsciiDigit);
+
+    /// <summary>A local that lost its name (loc1) stands for any.</summary>
+    private static bool Equal(Tok a, Tok b) => Exact(a, b) || a.Kind == K.Word && b.Kind == K.Word && (Unnamed(a) && Named(b) || Unnamed(b) && Named(a));
+    private static bool Exact(Tok a, Tok b) => a.Kind == b.Kind && (a.Kind == K.Number ? a.Value.Equals(b.Value) : a.Text == b.Text);
+    private static bool Named(Tok t) => !As2Builtins.Keywords.Contains(t.Text) && t.Text is not ("_root" or "_global" or "_parent");
+
+    /// <summary>Whether two scripts are the same but for layout, comments and the names of locals.</summary>
+    public static bool Same(string a, string b)
+    {
+        var (x, y) = (Read(a), Read(b));
+        return x.Count == y.Count && !x.Where((t, i) => !Equal(t, y[i])).Any();
+    }
+
+    /// <summary>For each token of one text, the same token of the other; -1 for none.</summary>
+    private static int[] Align(List<Tok> a, List<Tok> b, Func<Tok, Tok, bool> equal)
+    {
+        var to = new int[a.Count];
+        Array.Fill(to, -1);
+        for (int i = 0, j = 0; i < a.Count && j < b.Count;)
+        {
+            if (equal(a[i], b[j])) { to[i++] = j++; continue; }
+            // The nearest place where both go on alike.
+            bool found = false;
+            for (int far = 1; far < 600 && !found; far++)
+                for (int skip = 0; skip <= far && !found; skip++)
+                {
+                    int x = i + skip, y = j + far - skip, n = 0;
+                    while (n < 4 && x + n < a.Count && y + n < b.Count && equal(a[x + n], b[y + n])) n++;
+                    if (n < 4 && !(n > 0 && x + n == a.Count && y + n == b.Count)) continue;
+                    (i, j, found) = (x, y, true);
+                }
+            if (!found) break;
+        }
+        return to;
+    }
+
     /// <param name="written">The source as written.</param>
     /// <param name="before">The same script read back from its code.</param>
     /// <param name="after">The changed script, read back from its code.</param>
-    /// <returns>Null when the changed lines aren't written the way the code reads.</returns>
+    /// <returns>Null when what changed can't be found in the source.</returns>
     public static string? Carry(string written, string before, string after)
     {
-        string[] was = before.Split('\n'), now = after.Split('\n');
-        var text = written.Split('\n').ToList();
-        // Each run of changed lines, the last first so that the lines above keep their place.
-        foreach (var (from, count, with) in Hunks(was, now).AsEnumerable().Reverse())
+        var (w, b, a) = (Read(written), Read(before), Read(after));
+        int[] inWritten = Align(b, w, Equal), inAfter = Align(b, a, Exact);
+        var edits = new List<(int From, int To, string Text)>();
+        for (int i = 0, k = 0; i < b.Count || k < a.Count;)
         {
-            // An added line goes after the one before it.
-            bool add = count == 0;
-            if (add && from == 0) return null;
-            int first = add ? from - 1 : from, length = add ? 1 : count;
-            var lines = Enumerable.Range(0, text.Count).Where(i => Bare(text[i]).Length > 0).ToList();
-            var wanted = Enumerable.Range(first, length).Select(i => was[i].Trim()).Where(l => l.Length > 0).ToList();
-            if (wanted.Count == 0) return null;
-            int best = -1, most = -1;
-            for (int k = 0; k + wanted.Count <= lines.Count; k++)
+            if (i < b.Count && inAfter[i] == k) { i++; k++; continue; }
+            int from = i, start = k;
+            while (i < b.Count && inAfter[i] < 0) i++;
+            k = i < b.Count ? inAfter[i] : a.Count;
+            // The new words, their locals under the names written nearby.
+            int at = start < k ? a[start].Start : 0, end = start < k ? a[k - 1].End : 0;
+            bool adds = from == i;
+            if (adds) { if (from == 0 || start == 0) return null; at = a[start - 1].End; }
+            string text = after[at..end];
+            for (int t = k - 1; t >= start; t--)
+                if (Unnamed(a[t]) && NameOf(a[t].Text, from) is { } name) text = text[..(a[t].Start - at)] + name + text[(a[t].End - at)..];
+            if (adds)
             {
-                if (!Enumerable.Range(0, wanted.Count).All(j => Bare(text[lines[k + j]]) == wanted[j])) continue;
-                int near = Alike(k - 1, first - 1, -1) + Alike(k + wanted.Count, first + length, 1);
-                if (near > most) (best, most) = (k, near);
+                if (inWritten[from - 1] is not (>= 0 and var last)) return null;
+                int place = w[last].End;
+                // A comment at the end of the line stays with it.
+                if (text.StartsWith('\n') && written.IndexOf('\n', place) is var line && (line < 0 ? written[place..] : written[place..line]).TrimStart().StartsWith("//", StringComparison.Ordinal)) place = line < 0 ? written.Length : line;
+                edits.Add((place, place, text));
+                continue;
             }
-            if (best < 0) return null;
-            int at = lines[best], to = lines[best + wanted.Count - 1];
-            if (add) text.InsertRange(to + 1, with);
-            else
-            {
-                text.RemoveRange(at, to - at + 1);
-                text.InsertRange(at, with);
-            }
-
-            // How many lines around are the same, to tell repeated ones apart.
-            int Alike(int k, int i, int step)
-            {
-                int same = 0;
-                for (; k >= 0 && k < lines.Count && i >= 0 && i < was.Length && same < 60; i += step)
-                {
-                    if (was[i].Trim().Length == 0) continue;
-                    if (Bare(text[lines[k]]) != was[i].Trim()) break;
-                    same++;
-                    k += step;
-                }
-                return same;
-            }
+            if (inWritten[from] is not (>= 0 and var first) || inWritten[i - 1] is not (>= 0 and var final) || final < first) return null;
+            int cut = w[first].Start;
+            // Nothing in their place: the space ahead goes too.
+            if (text.Length == 0 && first > 0 && string.IsNullOrWhiteSpace(written[w[first - 1].End..cut])) cut = w[first - 1].End;
+            edits.Add((cut, w[final].End, text));
         }
-        return string.Join('\n', text);
+        for (int e = 1; e < edits.Count; e++) if (edits[e].From < edits[e - 1].To) return null;
+        for (int e = edits.Count - 1; e >= 0; e--) written = written[..edits[e].From] + edits[e].Text + written[edits[e].To..];
+        return written;
+
+        string? NameOf(string unnamed, int near)
+        {
+            for (int far = 0; far < b.Count; far++)
+                foreach (int i in (int[])[near - far, near + far])
+                    if (i >= 0 && i < b.Count && b[i].Text == unnamed && b[i].Kind == K.Word && inWritten[i] >= 0) return w[inWritten[i]].Text;
+            return null;
+        }
     }
 
-    /// <summary>Where a line of the script read back from its code is in the source as written.</summary>
-    /// <param name="names">The written names of the line's locals, by the ones they have read back (loc1, loc2...).</param>
+    /// <summary>The line in the source as written of a line in the script read back, and the written names of its locals.</summary>
     public static int LineIn(string written, string read, int line, Dictionary<string, string>? names = null)
     {
         if (line <= 0 || written == read) return line;
-        string[] from = read.Split('\n'), to = [.. written.Split('\n').Select(Bare)];
-        // The nearest line above that is written the same, and as many times before.
-        for (int i = Math.Min(line, from.Length) - 1; i >= 0; i--)
+        var (w, r) = (Read(written), Read(read));
+        int[] to = Align(r, w, Equal);
+        int start = 0;
+        for (int n = 1; n < line && start >= 0; n++) start = read.IndexOf('\n', start) + 1 is > 0 and var next ? next : -1;
+        if (start < 0) return 1;
+        int end = read.IndexOf('\n', start) is >= 0 and var e ? e : read.Length, found = -1;
+        for (int i = 0; i < r.Count && r[i].Start < end; i++)
         {
-            string wanted = from[i].Trim();
-            if (wanted.Length < 2) continue;
-            var same = Written(wanted);
-            int left = from.Take(i).Count(l => same.IsMatch(l.Trim()));
-            for (int j = 0; j < to.Length; j++)
-            {
-                if (same.Match(to[j]) is not { Success: true } match || left-- > 0) continue;
-                if (names != null && i == line - 1)
-                    foreach (Group g in match.Groups) if (g.Name.StartsWith("loc", StringComparison.Ordinal)) names[g.Name] = g.Value;
-                return j + 1;
-            }
+            if (to[i] < 0) continue;
+            if (r[i].Start < start) { found = w[to[i]].Start; continue; }
+            if (names == null || !Unnamed(r[i])) { if (names == null) { found = w[to[i]].Start; break; } }
+            else names[r[i].Text] = w[to[i]].Text;
+            if (found < 0 || names != null && !names.ContainsKey("")) { found = w[to[i]].Start; names?.TryAdd("", ""); }
         }
-        return 1;
-    }
-
-    /// <summary>Matches a line whatever its locals are called.</summary>
-    private static Regex Written(string line)
-    {
-        var seen = new HashSet<string>();
-        return new Regex("^" + Regex.Replace(Regex.Escape(line), @"\bloc\d+\b", m => seen.Add(m.Value) ? $@"(?<{m.Value}>[\w$]+)" : $@"\k<{m.Value}>") + "$", RegexOptions.CultureInvariant);
-    }
-
-    /// <summary>A line without its spaces around and the comment at its end.</summary>
-    private static string Bare(string line)
-    {
-        char quote = '\0';
-        for (int i = 0; i < line.Length; i++)
-        {
-            if (quote != '\0') { if (line[i] == '\\') i++; else if (line[i] == quote) quote = '\0'; }
-            else if (line[i] is '"' or '\'') quote = line[i];
-            else if (line[i] == '/' && i + 1 < line.Length && line[i + 1] == '/') return line[..i].Trim();
-        }
-        return line.Trim();
-    }
-
-    private static List<(int From, int Count, List<string> With)> Hunks(string[] a, string[] b)
-    {
-        int start = 0, end = 0;
-        while (start < a.Length && start < b.Length && a[start] == b[start]) start++;
-        while (end < a.Length - start && end < b.Length - start && a[^(end + 1)] == b[^(end + 1)]) end++;
-        int n = a.Length - start - end, m = b.Length - start - end;
-        if (n == 0 && m == 0) return [];
-        // Too far apart to be an edit of a few lines.
-        if ((long)n * m > 4_000_000) return [(start, n, [.. b[start..(b.Length - end)]])];
-        var common = new int[n + 1, m + 1];
-        for (int i = n - 1; i >= 0; i--) for (int j = m - 1; j >= 0; j--) common[i, j] = a[start + i] == b[start + j] ? common[i + 1, j + 1] + 1 : Math.Max(common[i + 1, j], common[i, j + 1]);
-        var hunks = new List<(int, int, List<string>)>();
-        for (int i = 0, j = 0; i < n || j < m;)
-        {
-            if (i < n && j < m && a[start + i] == b[start + j]) { i++; j++; continue; }
-            int from = i;
-            var with = new List<string>();
-            while ((i < n || j < m) && !(i < n && j < m && a[start + i] == b[start + j]))
-                if (j >= m || i < n && common[i + 1, j] >= common[i, j + 1]) i++; else with.Add(b[start + j++]);
-            hunks.Add((start + from, i - from, with));
-        }
-        return hunks;
+        names?.Remove("");
+        return found < 0 ? 1 : written.AsSpan(0, found).Count('\n') + 1;
     }
 }

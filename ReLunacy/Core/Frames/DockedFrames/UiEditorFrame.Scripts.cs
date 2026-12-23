@@ -47,6 +47,7 @@ public sealed partial class UiEditorFrame
         _code.OpensScope = caret => _code.Document[caret.Line][..caret.Column].TrimEnd().EndsWith('{');
         _code.InterceptKey = key => AssistKey(key) || _codeSearch.HandleKey(key, _code);
         _code.LineNotes = LineNote;
+        _code.RenameRequested = AskRename;
         _code.Backgrounds = () =>
         {
             uint error = ImGui.GetColorU32(new Vector4(1f, 0.2f, 0.2f, 0.25f)), warning = ImGui.GetColorU32(new Vector4(1f, 0.75f, 0.1f, 0.18f));
@@ -122,7 +123,7 @@ public sealed partial class UiEditorFrame
             read = new Source(s.Tag.Body, original.Text.ReplaceLineEndings("\n"), original);
             // Changed here, by moving an object say: the source as written stays, but for the lines that changed.
             if (has?.Original != null && As2Decompiler.Decompile(has.Body, s.Start).Text.ReplaceLineEndings("\n") is var before && before != has.Text
-                && As2Keep.Carry(has.Text, before, read.Text) is { } carried && Means(carried, original) == read.Text) read = read with { Text = carried };
+                && As2Keep.Carry(has.Text, before, read.Text) is { } carried && Means(carried, original) is { } means && As2Keep.Same(means, read.Text)) read = read with { Text = carried };
         }
         catch (Exception e) when (e is As2Decompiler.DecompileException or InvalidDataException or IndexOutOfRangeException or ArgumentException or InvalidOperationException)
         {

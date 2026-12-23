@@ -331,6 +331,19 @@ public sealed class As2Assist
         return true;
     }
 
+    public static bool IsKeyword(string name) => As2Builtins.Keywords.Contains(name);
+
+    /// <summary>Every place a function's local or parameter is written, for renaming it; empty for anything else.</summary>
+    public List<(int Line, int Start, int End)> Uses(int line, int column)
+    {
+        int at = _toks.FindIndex(t => t.Kind == K.Word && t.Line == line && t.Start <= column && column <= t.End);
+        if (at < 0 || Is(at - 1, ".") || Seen(_toks[at].Text, at) is not { Kind: As2Kind.Local or As2Kind.Parameter } owner || owner.From == 0) return [];
+        var found = new List<(int, int, int)>();
+        for (int i = owner.From; i <= Math.Min(owner.To, _toks.Count - 1); i++)
+            if (Word(i, owner.Name) && !Is(i - 1, ".") && !(Is(i + 1, ":") && (Is(i - 1, "{") || Is(i - 1, ","))) && Seen(owner.Name, i) is { } same && same.From == owner.From) found.Add((_toks[i].Line, _toks[i].Start, _toks[i].End));
+        return found;
+    }
+
     private Declared? Seen(string name, int at) => _declared.Where(d => d.Name == name && d.From <= at && at <= d.To).OrderBy(d => d.To - d.From).ThenBy(d => d.At > at).ThenByDescending(d => d.At).FirstOrDefault();
 
     private Type? This(int at, int deep)

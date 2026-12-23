@@ -250,7 +250,9 @@ public sealed class CodeEditorControl
         // the platform would never be put into text-input mode - which is why keys arrived (they are
         // polled separately) while typed characters did not. Re-requested every frame so it switches
         // off as soon as focus leaves.
-        if (_focused)
+        // An open popup (a rename) takes the keys: they aren't for the text under it.
+        bool typing = _focused && !ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup);
+        if (typing)
         {
             ImGuiController.TextInputRequested = true;
             ClaimKeysFromNav(id);
@@ -260,7 +262,7 @@ public sealed class CodeEditorControl
         // backspace that joins two lines, or an accepted completion, changes the line count. Deciding
         // which lines to draw first and mutating afterwards indexed past the end of the document.
         HandleMouse(textOrigin, charWidth, lineHeight, deltaTime);
-        if (_focused)
+        if (typing)
         {
             var before = Caret;
             HandleKeyboard();
@@ -375,7 +377,7 @@ public sealed class CodeEditorControl
         }
 
         // Without this, arrow keys and typing go to ImGui's navigation instead of the editor.
-        if (_focused) ImGui.SetNextFrameWantCaptureKeyboard(true);
+        if (_focused && !ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup)) ImGui.SetNextFrameWantCaptureKeyboard(true);
     }
 
     /// <summary>

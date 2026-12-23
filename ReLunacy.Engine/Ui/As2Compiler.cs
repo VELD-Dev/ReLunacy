@@ -418,8 +418,9 @@ public static partial class As2Compiler
                 if (reg > 0) registers[p] = reg;
                 ps.Add($"r{reg} {As2.Quote(p)}");
             }
+            // A register forgets the name: only locals that never had one go there, so a script reads back as it was written.
             foreach (string l in names.Locals)
-                if (InRegister(l) && !registers.ContainsKey(l) && next < 255) registers[l] = next++;
+                if (l.StartsWith("loc", StringComparison.Ordinal) && l.Length > 3 && l[3..].All(char.IsAsciiDigit) && InRegister(l) && !registers.ContainsKey(l) && next < 255) registers[l] = next++;
             Op(registers.Count == 0 && f.Params.Count == 0 && names.Locals.Count == 0
                 ? $"DefineFunction {As2.Quote(name)} () {{"
                 : $"DefineFunction2 {As2.Quote(name)} regs={next} flags=0x{flags:X4} ({string.Join(", ", ps)}) {{");

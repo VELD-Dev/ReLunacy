@@ -100,6 +100,7 @@ public sealed partial class UiEditorFrame
     /// <summary>Call after the code editor is drawn.</summary>
     private void DrawAssist()
     {
+        DrawRename();
         var io = ImGui.GetIO();
         if (_pcode || !_code.HasFocus) { _items = []; HoverWord(); return; }
         bool asked = io.KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.Space, false);
@@ -114,7 +115,7 @@ public sealed partial class UiEditorFrame
             if (call?.Name != _call?.Name) _callClosed = false;
             _call = call;
         }
-        if (_call != null && !_callClosed) DrawCall(_call);
+        if (_call != null && !_callClosed && !ImGui.IsPopupOpen("##ui_rename")) DrawCall(_call);
         if (_items.Count > 0) DrawItems(); else HoverWord();
     }
 
@@ -207,6 +208,53 @@ public sealed partial class UiEditorFrame
             return;
         }
         if (OverSymbols().Find(a => a.Class == word && a.Script != null) is { } shown) ShowClass(shown);
+    }
+
+    // ---- Renaming a local -------------------------------------------------------------------------------------------
+
+    private List<(int Line, int Start, int End)> _renaming = [];
+    private int _renameVersion;
+    private string _renameTo = "";
+    private bool _renameAsk;
+
+    private void AskRename(TextPosition at, string word)
+    {
+        if (_pcode || _code.ReadOnly) return;
+        _renaming = Assist().Uses(at.Line, at.Column);
+        if (_renaming.Count == 0) { _status = LM.Get("GUI_UiEditor_RenameLocalOnly"); return; }
+        (_renameTo, _renameVersion, _renameAsk) = (word, _code.Document.Version, true);
+    }
+
+    private void DrawRename()
+    {
+        bool first = _renameAsk;
+        if (first) { ImGui.OpenPopup("##ui_rename"); ImGui.SetNextWindowPos(_code.CaretScreenPosition); _renameAsk = false; }
+        if (!ImGui.BeginPopup("##ui_rename")) return;
+        ImGui.TextDisabled(LM.Get("GUI_UiEditor_RenameLocal"));
+        if (first) ImGui.SetKeyboardFocusHere();
+        ImGui.SetNextItemWidth(200);
+        if (ImGui.InputText("##name", ref _renameTo, 64, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll) && _code.Document.Version == _renameVersion)
+        {
+            string name = _renameTo.Trim();
+            if (System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z_$][A-Za-z0-9_$]*$") && !As2Assist.IsKeyword(name) && !OtherIn(name))
+            {
+                // One change, so that one undo takes it back.
+                var (from, to) = (_renaming[0], _renaming[^1]);
+                var lines = Enumerable.Range(from.Line, to.Line - from.Line + 1).Select(i => _code.Document[i]).ToArray();
+                int end = lines[^1].Length;
+                foreach (var use in _renaming.AsEnumerable().Reverse()) lines[use.Line - from.Line] = lines[use.Line - from.Line][..use.Start] + name + lines[use.Line - from.Line][use.End..];
+                _code.ReplaceWith(new TextRange(new TextPosition(from.Line, 0), new TextPosition(to.Line, end)), string.Join('\n', lines));
+                _code.MoveCaretTo(new TextPosition(from.Line, from.Start));
+                KeepDraft();
+                ImGui.CloseCurrentPopup();
+            }
+            else _status = LM.Get("GUI_UiEditor_RenameTaken", name);
+        }
+        ImGui.EndPopup();
+
+        // Written between the first use and the last already.
+        bool OtherIn(string name) => name != _code.Document[_renaming[0].Line][_renaming[0].Start.._renaming[0].End]
+            && Enumerable.Range(_renaming[0].Line, _renaming[^1].Line - _renaming[0].Line + 1).Any(i => System.Text.RegularExpressions.Regex.IsMatch(_code.Document[i], $@"(?<![\w$.]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\w$])"));
     }
 
     private static readonly Vector4 ErrorText = new(1, 0.45f, 0.45f, 1), WarningText = new(1, 0.8f, 0.35f, 1);
