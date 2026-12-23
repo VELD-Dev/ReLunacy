@@ -367,15 +367,7 @@ public sealed partial class UiEditorFrame
             }
             Tip("GUI_UiEditor_Level");
         }
-        var log = _player?.Vm.Log;
-        if (log is not { Count: > 0 }) return;
-        ImGui.SameLine();
-        if (ImGuiPlus.IconButton(Icons.Terminal, "ui_log")) ImGui.OpenPopup("##ui_log_popup");
-        Tip("GUI_UiEditor_Log");
-        ImGui.SetNextWindowSizeConstraints(new Vector2(300, 60), new Vector2(700, 400));
-        if (!ImGui.BeginPopup("##ui_log_popup")) return;
-        foreach (string line in log.TakeLast(200)) ImGui.TextUnformatted(line);
-        ImGui.EndPopup();
+        DrawLogButton();
     }
 
     private int _level = 2;

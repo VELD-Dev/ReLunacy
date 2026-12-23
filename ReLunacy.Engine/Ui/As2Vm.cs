@@ -195,7 +195,6 @@ public sealed partial class As2Vm
 
     public readonly AsObject Global = new();
     public readonly AsObject ObjectProto = new(), FunctionProto, ArrayProto, ClipProto, TextFieldProto, StringProto, NumberProto;
-    public readonly List<string> Log = [];
     /// <summary>Actions left before the running script is stopped; renewed each frame.</summary>
     public int Budget;
     private int _depth;
@@ -212,12 +211,6 @@ public sealed partial class As2Vm
         NumberProto = new AsObject(ObjectProto);
         Global.Proto = ObjectProto;
         SetUp();
-    }
-
-    public void Trace(string s)
-    {
-        if (Log.Count > 2000) Log.RemoveRange(0, 500);
-        Log.Add(s);
     }
 
     // ---- Conversions --------------------------------------------------------------------------------------------
@@ -515,7 +508,7 @@ public sealed partial class As2Vm
         var f = new Frame { This = clip, Target = clip, Scope = [clip], Registers = _shared, Script = script, Body = script?.Body };
         _calls.Add(f);
         try { Execute(code, f); }
-        catch (ScriptException e) { Trace($"[{clip.Path}] {e.Message}"); }
+        catch (ScriptException e) when (Failed(e)) { }
         finally { _calls.RemoveAt(_calls.Count - 1); }
     }
 
@@ -524,13 +517,13 @@ public sealed partial class As2Vm
     {
         if (f is not AsFunction fn) return AsUndefined.Value;
         try { return fn.Call(this, self, args, null); }
-        catch (ScriptException e) { Trace(e.Message); return AsUndefined.Value; }
+        catch (ScriptException e) when (Failed(e)) { return AsUndefined.Value; }
     }
 
     public object? CallMethodSafely(object? o, string name, params object?[] args)
     {
         try { return CallMethod(o, name, args); }
-        catch (ScriptException e) { Trace(e.Message); return AsUndefined.Value; }
+        catch (ScriptException e) when (Failed(e)) { return AsUndefined.Value; }
     }
 
     internal object? Invoke(AsScript s, object? self, object?[] args, AsObject? holder)
@@ -657,7 +650,7 @@ public sealed partial class As2Vm
                 case 0x3C: { var v = Pop(); string n = String(Pop()); DefineLocal(f, n, v); break; }
                 case 0x41: { string n = String(Pop()); var owner = f.Locals ?? f.Target; if (!owner.Slots.ContainsKey(n)) DefineLocal(f, n, AsUndefined.Value); break; }
                 case 0x4E: { string n = Key(Pop()); Push(GetMember(Pop(), n)); break; }
-                case 0x4F: { var v = Pop(); string n = Key(Pop()); if (Pop() is AsObject o) o.Set(this, n, v); break; }
+                case 0x4F: { var v = Pop(); string n = Key(Pop()); SetChecked(Pop(), n, v); break; }
                 case 0x3A: { string n = Key(Pop()); Push(Pop() is AsObject o && o.Slots.TryGetValue(n, out var s) && !s.Permanent && o.Slots.Remove(n)); break; }
                 case 0x3B:
                 {
@@ -673,7 +666,7 @@ public sealed partial class As2Vm
                     var n = Pop();
                     var o = Pop();
                     var args = PopArgs();
-                    Push(n is AsUndefined or null or "" ? CallValue(o, f.This, args) : CallMethod(o, String(n), args));
+                    Push(n is AsUndefined or null or "" ? CallValue(o, f.This, args) : CallChecked(o, String(n), args));
                     break;
                 }
                 case 0x40: { string n = String(Pop()); var args = PopArgs(); Push(GetVariable(f, n) is AsFunction c ? c.Construct(this, args) ?? (object)AsUndefined.Value : AsUndefined.Value); break; }
@@ -771,7 +764,7 @@ public sealed partial class As2Vm
                 }
                 case 0x22: { int i = Int(Pop()); var o = Node(Pop()); Push(o != null && i >= 0 && i < Properties.Length ? o.Get(this, Properties[i]) : AsUndefined.Value); break; }
                 case 0x23: { var v = Pop(); int i = Int(Pop()); var o = Node(Pop()); if (o != null && i >= 0 && i < Properties.Length) o.Set(this, Properties[i], v); break; }
-                case 0x26: Trace(String(Pop())); break;
+                case 0x26: Trace(Show(Pop())); break;
                 case 0x30: { int n = Int(Pop()); Push(n > 0 ? (double)Random.Shared.Next(n) : 0.0); break; }
                 case 0x34: Push(Math.Floor(Player.Time * 1000)); break;
                 case 0x04: f.Target.Goto(f.Target.CurrentFrame + 1, false); break;
@@ -804,6 +797,9 @@ public sealed partial class As2Vm
         for (int i = f.Scope.Count - 1; i >= 0; i--)
             if (f.Scope[i].TryGet(this, name, out var v) && v is AsFunction fn)
                 return fn.Call(this, f.Scope[i] is MovieClip home ? home : f.This, args, f.Scope[i].Holder(name));
-        return GetVariable(f, name) is AsFunction global ? global.Call(this, f.This, args, null) : name == "super" ? CallValue(GetVariable(f, "super"), f.This, args) : AsUndefined.Value;
+        if (GetVariable(f, name) is AsFunction global) return global.Call(this, f.This, args, null);
+        if (name == "super") return CallValue(GetVariable(f, "super"), f.This, args);
+        Warn(name, _ => $"no function is called {name}() here");
+        return AsUndefined.Value;
     }
 }

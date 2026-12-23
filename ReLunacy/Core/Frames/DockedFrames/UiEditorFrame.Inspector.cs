@@ -105,7 +105,7 @@ public sealed partial class UiEditorFrame
         ImGui.TextDisabled(LM.Get("GUI_UiEditor_PlacedByScript"));
         Tip("GUI_UiEditor_PlacedByScriptTip");
         if (known.Place is not { } place || _scripts.Find(x => ReferenceEquals(x.Tag, place.Script)) is not { } script) return;
-        if (ImGui.SmallButton(ImGuiPlus.Label(Icons.Code, LM.Get("GUI_UiEditor_PlaceLine", script.Title, place.Line)))) { _pcode = false; OpenScript(script, place.Line); }
+        if (ImGui.SmallButton(ImGuiPlus.Label(Icons.Code, LM.Get("GUI_UiEditor_PlaceLine", script.Title, WrittenLine(script, place.Line))))) { _pcode = false; OpenScript(script, WrittenLine(script, place.Line)); }
         if (place.Others == 0) return;
         ImGui.BeginDisabled(!place.CanSingle);
         bool alike = _alike || !place.CanSingle;
@@ -136,7 +136,7 @@ public sealed partial class UiEditorFrame
         if (opening.Animated)
         {
             ImGui.TextDisabled(LM.Get("GUI_UiEditor_EntranceScripted"));
-            if (_scripts.Find(x => ReferenceEquals(x.Tag, opening.Script)) is { } script && ImGui.SmallButton(ImGuiPlus.Label(Icons.Code, $"{LM.Get("GUI_UiEditor_PlaceLine", script.Title, opening.Line)}##entrance"))) { _pcode = false; OpenScript(script, opening.Line); }
+            if (_scripts.Find(x => ReferenceEquals(x.Tag, opening.Script)) is { } script && ImGui.SmallButton(ImGuiPlus.Label(Icons.Code, $"{LM.Get("GUI_UiEditor_PlaceLine", script.Title, WrittenLine(script, opening.Line))}##entrance"))) { _pcode = false; OpenScript(script, WrittenLine(script, opening.Line)); }
             return;
         }
         var e = _entrance;

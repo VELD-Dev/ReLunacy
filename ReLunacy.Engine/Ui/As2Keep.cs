@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace ReLunacy.Engine.Ui;
 
 /// <summary>Carries a change made to a script's code over to its source as written, comments and layout included.</summary>
@@ -52,6 +54,37 @@ public static class As2Keep
             }
         }
         return string.Join('\n', text);
+    }
+
+    /// <summary>Where a line of the script read back from its code is in the source as written.</summary>
+    /// <param name="names">The written names of the line's locals, by the ones they have read back (loc1, loc2...).</param>
+    public static int LineIn(string written, string read, int line, Dictionary<string, string>? names = null)
+    {
+        if (line <= 0 || written == read) return line;
+        string[] from = read.Split('\n'), to = [.. written.Split('\n').Select(Bare)];
+        // The nearest line above that is written the same, and as many times before.
+        for (int i = Math.Min(line, from.Length) - 1; i >= 0; i--)
+        {
+            string wanted = from[i].Trim();
+            if (wanted.Length < 2) continue;
+            var same = Written(wanted);
+            int left = from.Take(i).Count(l => same.IsMatch(l.Trim()));
+            for (int j = 0; j < to.Length; j++)
+            {
+                if (same.Match(to[j]) is not { Success: true } match || left-- > 0) continue;
+                if (names != null && i == line - 1)
+                    foreach (Group g in match.Groups) if (g.Name.StartsWith("loc", StringComparison.Ordinal)) names[g.Name] = g.Value;
+                return j + 1;
+            }
+        }
+        return 1;
+    }
+
+    /// <summary>Matches a line whatever its locals are called.</summary>
+    private static Regex Written(string line)
+    {
+        var seen = new HashSet<string>();
+        return new Regex("^" + Regex.Replace(Regex.Escape(line), @"\bloc\d+\b", m => seen.Add(m.Value) ? $@"(?<{m.Value}>[\w$]+)" : $@"\k<{m.Value}>") + "$", RegexOptions.CultureInvariant);
     }
 
     /// <summary>A line without its spaces around and the comment at its end.</summary>

@@ -89,7 +89,7 @@ public sealed partial class As2Vm
         Global.Define("getTimer", Native((_, _) => Math.Floor(Player.Time * 1000)));
         Global.Define("updateAfterEvent", Native((_, _) => None));
         Global.Define("getVersion", Native((_, _) => "PS3 8,0,0,0"));
-        Global.Define("trace", Native((_, a) => { Trace(String(Arg(a, 0))); return None; }));
+        Global.Define("trace", Native((_, a) => { Trace(Show(Arg(a, 0))); return None; }));
         Global.Define("setInterval", Native((_, a) => Arg(a, 0) is AsFunction f
             ? Player.AddTimer(f, None, Number(Arg(a, 1)) / 1000, a.Skip(2).ToArray())
             : Player.AddTimer(Arg(a, 0), String(Arg(a, 1)), Number(Arg(a, 2)) / 1000, a.Skip(3).ToArray())));
@@ -310,8 +310,8 @@ public sealed partial class As2Vm
     {
         void C(string name, Func<MovieClip, object?[], object?> body) => Method(ClipProto, name, (o, a) => o is MovieClip { Removed: false } c ? body(c, a) : None);
         Class("MovieClip", ClipProto, _ => new AsObject(ClipProto), (_, _) => None);
-        C("attachMovie", (c, a) => (object?)c.Attach(String(Arg(a, 0)), String(Arg(a, 1)), Int(Arg(a, 2)), Arg(a, 3) as AsObject) ?? None);
-        C("createEmptyMovieClip", (c, a) => c.CreateEmpty(String(Arg(a, 0)), Int(Arg(a, 1))));
+        C("attachMovie", (c, a) => (object?)c.Attach(String(Arg(a, 0)), String(Arg(a, 1)), DepthOf(c, "attachMovie", String(Arg(a, 1)), a, 2), Arg(a, 3) as AsObject) ?? None);
+        C("createEmptyMovieClip", (c, a) => c.CreateEmpty(String(Arg(a, 0)), DepthOf(c, "createEmptyMovieClip", String(Arg(a, 0)), a, 1)));
         C("createTextField", (c, a) =>
         {
             var field = new TextField(this, c, new SwfRect(0, (int)(Number(Arg(a, 4)) is var w && double.IsNaN(w) ? 0 : w * 20), 0, (int)(Number(Arg(a, 5)) is var h && double.IsNaN(h) ? 0 : h * 20))) { Name = String(Arg(a, 0)) };

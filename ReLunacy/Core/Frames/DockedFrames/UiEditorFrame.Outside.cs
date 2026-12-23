@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text;
 using ReLunacy.Engine.Ui;
 using ReLunacy.Utility;
 using ReLunacy.Utility.Localization;
@@ -26,10 +24,6 @@ public sealed partial class UiEditorFrame
         return Path.Combine(Path.GetTempPath(), "ReLunacy", "scripts", Path.GetFileNameWithoutExtension(_movieName), name + (pcode ? ".txt" : ".as"));
     }
 
-    // Beside each file, what it last held for both sides: tells a file edited since from one that only fell behind.
-    private static string MarkOf(string path) => Path.Combine(Path.GetDirectoryName(path)!, "." + Path.GetFileName(path) + ".synced");
-    private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-
     private void WriteOutside(string key, string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -39,7 +33,6 @@ public sealed partial class UiEditorFrame
 
     private void Agree(string key, string path, string text)
     {
-        File.WriteAllText(MarkOf(path), Hash(text));
         _outside[key] = new Outside(path, File.GetLastWriteTimeUtc(path), text);
     }
 
@@ -62,7 +55,7 @@ public sealed partial class UiEditorFrame
                         own = text;
                     }
                     if (text == own) Agree(key, path, text);
-                    else if (File.Exists(MarkOf(path)) && File.ReadAllText(MarkOf(path)) == Hash(text)) WriteOutside(key, path, own);
+                    // Always asked: the file may hold the only copy, read in but never saved in the movie.
                     else _outside[key] = new Outside(path, File.GetLastWriteTimeUtc(path), null);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status = e.Message; }
@@ -111,7 +104,6 @@ public sealed partial class UiEditorFrame
         string text = File.ReadAllText(file.Path).ReplaceLineEndings("\n");
         // Caught between emptying the file and filling it.
         if (text.Length == 0) return;
-        File.WriteAllText(MarkOf(file.Path), Hash(text));
         _outside[key] = new Outside(file.Path, written, text);
         if (!_drafts.ContainsKey(key) && text == (pcode ? As2.Disassemble(script.Tag.Body, script.Start).ReplaceLineEndings("\n") : Read(script).Text)) return;
         _drafts[key] = text;

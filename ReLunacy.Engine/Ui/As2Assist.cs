@@ -697,7 +697,16 @@ public sealed class As2Assist
                 if (!_known.Any(Has)) { if (!names.Contains(t.Text)) Say($"no symbol is called \"{t.Text}\"{Near(t.Text, _known.SelectMany(k => k.Symbols.Select(s => s.Name)))}"); }
                 else if (!Reach(i - 1).Any(Has)) Say(Has(_own) ? $"{t.Text} is in {_own.Movie}: use this.attachMovie" : $"{t.Text} is in {_over!.Movie}: use _root.attachMovie");
             }
-            if (t.Kind != K.Word || names.Contains(t.Text) || Is(i + 1, ":") && !Is(i - 1, "?")) continue;
+            if (t.Kind == K.Word && t.Text is "attachMovie" or "createEmptyMovieClip" && Is(i - 1, ".") && Is(i + 1, "(") && _match[i + 1] > i + 1)
+            {
+                // Where each value starts.
+                var starts = new List<int> { i + 2 };
+                for (int j = i + 2; j < _match[i + 1]; j++) if (_match[j] > j) j = _match[j]; else if (Is(j, ",")) starts.Add(j + 1);
+                int depth = t.Text == "attachMovie" ? 2 : 1;
+                if (starts.Count <= depth) Say(t.Text == "attachMovie" ? "needs a depth: attachMovie(symbol, name, depth, settings)" : "needs a depth: createEmptyMovieClip(name, depth)");
+                else if (Is(starts[depth], "{") || Word(starts[depth]) && Is(starts[depth] + 1, "(") && GivesSettings(_toks[starts[depth]].Text)) Say($"the {(depth == 2 ? "third" : "second")} value is the depth, a number: these are settings");
+            }
+            if (t.Kind != K.Word || names.Contains(t.Text) || char.IsAsciiDigit(t.Text[^1]) && names.Contains(t.Text.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9') + "*") || Is(i + 1, ":") && !Is(i - 1, "?")) continue;
             bool member = Is(i - 1, "."), called = Is(i + 1, "(");
             if (Word(i - 1, "function") || Is(i - 1, ":")) continue;
             if (member)
@@ -709,6 +718,16 @@ public sealed class As2Assist
             else Say(called ? $"no function is called {t.Text}{Near(t.Text, names)}" : $"nothing defines {t.Text}{Near(t.Text, names)}");
         }
         return found;
+    }
+
+    /// <summary>A function of the script that gives an object made of settings.</summary>
+    private bool GivesSettings(string function)
+    {
+        int at = _toks.FindIndex(t => t.Kind == K.Word && t.Text == function);
+        while (at >= 0 && !(Word(at - 1, "function") && Is(at + 1, "("))) at = _toks.FindIndex(at + 1, t => t.Kind == K.Word && t.Text == function);
+        if (at < 0 || _match[at + 1] <= at) return false;
+        int body = _match[at + 1] + 1;
+        return Is(body, "{") && Word(body + 1, "return") && Is(body + 2, "{");
     }
 
     private static string Near(string name, IEnumerable<string> names)

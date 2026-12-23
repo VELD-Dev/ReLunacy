@@ -57,6 +57,25 @@ public static partial class As2Placement
         catch (Exception e) when (e is As2Decompiler.DecompileException or InvalidDataException or IndexOutOfRangeException or ArgumentException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>The line an action is written on; 0 when unknown.</summary>
+    internal static int LineAt(ScriptSite site) => ActionAt(site) is { } at ? As2Printer.LineOf(at.Tree.Statements, at.Node) : 0;
+
+    /// <summary>The object whose function a line calls or whose value it sets, as written.</summary>
+    internal static string? OwnerAt(ScriptSite site)
+    {
+        var owner = ActionAt(site)?.Node switch { Call { Callee: Member m } => m.Obj, Assign { Target: Member m } => m.Obj, _ => null };
+        return owner == null ? null : As2Printer.Print(owner);
+    }
+
+    private static (Tree Tree, Node Node)? ActionAt(ScriptSite site)
+    {
+        if (Read(site) is not { Actions.Count: > 0 } tree) return null;
+        if (tree.Actions.TryGetValue(site.Offset, out var exact)) return (tree, exact.Node);
+        // Part of a line: its own action comes last.
+        int next = tree.Actions.Keys.Where(k => k > site.Offset).DefaultIfEmpty(-1).Min();
+        return next < 0 ? null : (tree, tree.Actions[next].Node);
+    }
+
     // ---- Finding the line --------------------------------------------------------------------------------------------
 
     /// <summary>Whether scripts put the object where it is.</summary>

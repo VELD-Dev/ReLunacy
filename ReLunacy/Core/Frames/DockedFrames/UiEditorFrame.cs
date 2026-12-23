@@ -327,10 +327,12 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
         if (ImGui.BeginChild("##ui_middle", new Vector2(middle, avail.Y), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             bool code = _open != null;
+            _logHeight = Math.Clamp(_logHeight, 90f, Math.Max(90f, avail.Y - 300f));
+            float height = _showLog ? avail.Y - _logHeight - grip : avail.Y;
             if (!code || !_codeOnly)
             {
-                _codeHeight = Math.Clamp(_codeHeight, 100f, Math.Max(100f, avail.Y - 160f));
-                float stage = code ? avail.Y - _codeHeight - grip : avail.Y;
+                _codeHeight = Math.Clamp(_codeHeight, 100f, Math.Max(100f, height - 160f));
+                float stage = code ? height - _codeHeight - grip : height;
                 bool timeline = TimelineShown;
                 if (timeline)
                 {
@@ -351,8 +353,14 @@ public sealed partial class UiEditorFrame : DockedFrame, IDisposable
             }
             if (code)
             {
-                if (ImGui.BeginChild("##ui_code", new Vector2(middle, _codeOnly ? avail.Y : _codeHeight), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+                if (ImGui.BeginChild("##ui_code", new Vector2(middle, _showLog ? _codeOnly ? height : _codeHeight : ImGui.GetContentRegionAvail().Y), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
                     DrawCode(deltaTime);
+                ImGui.EndChild();
+            }
+            if (_showLog)
+            {
+                Splitter("##ui_split_log", new Vector2(middle, grip), d => _logHeight -= d.Y, ImGuiMouseCursor.ResizeNs);
+                if (ImGui.BeginChild("##ui_log_pane", new Vector2(middle, ImGui.GetContentRegionAvail().Y), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)) DrawLog();
                 ImGui.EndChild();
             }
         }

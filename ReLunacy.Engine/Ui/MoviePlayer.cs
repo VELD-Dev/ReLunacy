@@ -507,7 +507,7 @@ public sealed class MovieClip : DisplayNode
         var library = Library;
         int? id = library.ByExport(export);
         if (id == null) { library = Vm.Player.Library; id = library.ByExport(export); }
-        if (id is not { } symbol) { Vm.Trace($"attachMovie: no symbol is exported as \"{export}\"."); return null; }
+        if (id is not { } symbol) { Vm.Warn("attachMovie" + export, _ => $"attachMovie: no symbol is called \"{export}\""); return null; }
         return Place(library, symbol, name, depth, with, null);
     }
 
@@ -949,16 +949,18 @@ public sealed class MoviePlayer
     {
         if (_code.TryGetValue(t.Body, out var c)) return c;
         try { c = As2Vm.Decode(t.Body, t.Kind == SwfTagCode.DoInitAction ? 2 : 0, t.Body.Length); }
-        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or As2Vm.ScriptException) { Vm.Trace(e.Message); c = []; }
+        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or As2Vm.ScriptException) { Vm.Write(As2LogKind.Error, e.Message); c = []; }
         return _code[t.Body] = c;
     }
 
     /// <summary>Runs ActionScript on _root, as the game's own calls do.</summary>
-    public void Execute(string source)
+    public void Execute(string source) => Execute(source, Root);
+
+    public void Execute(string source, MovieClip on)
     {
         Vm.Budget = 20_000_000;
         byte[] code = As2Compiler.Compile(source);
-        Vm.Run(As2Vm.Decode(code, 0, code.Length), Root);
+        Vm.Run(As2Vm.Decode(code, 0, code.Length), on);
         RunQueue();
         FinishEntering();
     }
@@ -1106,7 +1108,7 @@ public sealed class MoviePlayer
             clip.MissingImage = clip.Image == null ? name : null;
             return;
         }
-        if (Host.OpenMovie(url) is not { } library) { clip.MissingImage = url; Vm.Trace($"loadMovie: \"{url}\" not found."); return; }
+        if (Host.OpenMovie(url) is not { } library) { clip.MissingImage = url; Vm.Warn("loadMovie" + url, _ => $"loadMovie: \"{url}\" wasn't found"); return; }
         if (!_loadedMovies.Contains(library)) { _loadedMovies.Add(library); RunInits(library); }
         clip.Load(library);
     }
@@ -1139,12 +1141,13 @@ public sealed class MoviePlayer
     internal void GetUrl(string url, string target, MovieClip from)
     {
         const string Prefix = "FSCommand:";
-        if (!url.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)) { Vm.Trace($"getURL {url} {target}"); return; }
+        if (!url.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)) { Vm.Write(As2LogKind.Command, $"getURL {url} {target}"); return; }
         Command(url[Prefix.Length..], target);
     }
 
     private void Command(string name, string args)
     {
+        Vm.Write(As2LogKind.Command, $"{name} {args}");
         string[] p = args.Split(':');
         double Num(int i) => i < p.Length && double.TryParse(p[i], NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0;
         switch (name.ToLowerInvariant())
@@ -1204,7 +1207,7 @@ public sealed class MoviePlayer
                 _tweens.RemoveAll(t => t.Id == (int)Num(0));
                 return;
         }
-        if (!Host.Command(name, args)) Vm.Trace($"fscommand {name} {args}");
+        Host.Command(name, args);
     }
 
     private void StepTween(Tween t)
